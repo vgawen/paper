@@ -16,6 +16,24 @@ def run(text, bold=False, size=None, font_cn='宋体', font_lat='Times New Roman
     rpr+='</w:rPr>'
     return '<w:r>%s<w:t xml:space="preserve">%s</w:t></w:r>'%(rpr,esc(text))
 
+
+CITE_RE=re.compile(r'\[([0-9][0-9,\-–]*)\]')
+def is_citation(body):
+    nums=[int(x) for x in re.findall(r'\d+',body)]
+    return bool(nums) and all(1<=n<=76 for n in nums) and len(nums)==len(set(nums))
+def run_sup(text):
+    return ('<w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:eastAsia="宋体" w:hAnsi="Times New Roman"/>'
+            '<w:vertAlign w:val="superscript"/></w:rPr><w:t xml:space="preserve">%s</w:t></w:r>')%esc(text)
+def runs_text(text,bold=False,size=None,font_cn='宋体'):
+    out=[]; pos=0
+    for m in CITE_RE.finditer(text):
+        if not is_citation(m.group(1)): continue
+        if m.start()>pos: out.append(run(text[pos:m.start()],bold=bold,size=size,font_cn=font_cn))
+        out.append(run_sup(m.group(0)))
+        pos=m.end()
+    if pos<len(text): out.append(run(text[pos:],bold=bold,size=size,font_cn=font_cn))
+    return ''.join(out) if out else run(text,bold=bold,size=size,font_cn=font_cn)
+
 def para(text, style='aa', bold=False, align=None, indent=None, hanging=None, pagebreak=False, size=None, font_cn='宋体', keepnext=False):
     ppr='<w:pPr>'
     if style: ppr+='<w:pStyle w:val="%s"/>'%style
@@ -28,7 +46,7 @@ def para(text, style='aa', bold=False, align=None, indent=None, hanging=None, pa
         if hanging is not None: attrs+=' w:hanging="%d"'%hanging
         ppr+='<w:ind%s/>'%attrs
     ppr+='</w:pPr>'
-    return '<w:p>%s%s</w:p>'%(ppr,run(text,bold=bold,size=size,font_cn=font_cn))
+    return '<w:p>%s%s</w:p>'%(ppr,runs_text(text,bold=bold,size=size,font_cn=font_cn))
 
 def heading(text, level):
     style={'1':'1','2':'2','3':'3'}.get(level,'3')
@@ -297,6 +315,40 @@ def resize_drawing(p, key, max_cx=5200000):
     p=re.sub(r'<a:ext cx="\d+" cy="\d+"/>','<a:ext cx="%d" cy="%d"/>'%(ncx,ncy),p)
     return p
 
+
+
+def _mr(t):
+    return '<m:r><m:t xml:space="preserve">%s</m:t></m:r>'%esc(t)
+def math_expr(text):
+    out=[]; i=0
+    while i<len(text):
+        m=re.match(r'([A-Za-z]+)_\{([^}]+)\}',text[i:])
+        if m:
+            out.append('<m:sSub><m:e>%s</m:e><m:sub>%s</m:sub></m:sSub>'%(_mr(m.group(1)),math_expr(m.group(2))))
+            i+=m.end(); continue
+        m=re.match(r'([A-Za-z]+)_([A-Za-z0-9]+)',text[i:])
+        if m:
+            out.append('<m:sSub><m:e>%s</m:e><m:sub>%s</m:sub></m:sSub>'%(_mr(m.group(1)),_mr(m.group(2))))
+            i+=m.end(); continue
+        m=re.match(r'([A-Za-z]+)\*',text[i:])
+        if m:
+            out.append('<m:sSup><m:e>%s</m:e><m:sup>%s</m:sup></m:sSup>'%(_mr(m.group(1)),_mr('*')))
+            i+=m.end(); continue
+        j=i
+        while j<len(text) and not re.match(r'[A-Za-z]+[_*]',text[j:]): j+=1
+        if j>i: out.append(_mr(text[i:j])); i=j
+        else: out.append(_mr(text[i])); i+=1
+    return ''.join(out)
+
+FORMULA_RE=re.compile(r'^(A\*|SelCov|SelUI|Sel|SelClosed|T_select|NetSaving|TimeReduction|SelectionTax)\s*=.*\((\d+-\d+)\)$')
+def is_formula(t): return bool(FORMULA_RE.match(t.strip()))
+def eq_para(text):
+    m=FORMULA_RE.match(text.strip()); body=text.strip()[:m.start(2)-1].strip(); num=m.group(2)
+    math='<m:oMathPara><m:oMath>%s</m:oMath></m:oMathPara>'%math_expr(body)
+    ppr=('<w:pPr><w:tabs><w:tab w:val="right" w:pos="8300"/></w:tabs>'
+         '<w:spacing w:before="60" w:after="60"/></w:pPr>')
+    return '<w:p>%s%s<w:r><w:tab/></w:r>%s</w:p>'%(ppr,math,run('(%s)'%num,size=21))
+
 def build_main(blocks, drawings):
     out=[]; di=0
     for b in blocks:
@@ -304,7 +356,9 @@ def build_main(blocks, drawings):
             out.append(heading(b[2],b[1]))
         elif b[0]=='p':
             txt=strip_bold(b[1])
-            if txt.startswith('[') and re.match(r'^\[\d+\]',txt):
+            if is_formula(txt):
+                out.append(eq_para(txt))
+            elif txt.startswith('[') and re.match(r'^\[\d+\]',txt):
                 out.append(para(txt, indent=0, hanging=425))
             else:
                 out.append(para(txt))
