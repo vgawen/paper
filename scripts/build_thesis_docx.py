@@ -189,6 +189,7 @@ print('blocks',len(md_blocks),flush=True)
 # read docx
 z=zipfile.ZipFile(SRC)
 doc=z.read('word/document.xml').decode('utf-8')
+doc=re.sub(r'(<w:t[^>]*>2026</w:t>.{0,300}?<w:t[^>]*>年</w:t>.{0,300}?)<w:t[^>]*>11</w:t>', r'\1<w:t>12</w:t>', doc, flags=re.S)
 body_start=doc.find('<w:body>')+len('<w:body>')
 body_end=doc.rfind('</w:body>')
 prefix=doc[:body_start]; body=doc[body_start:body_end]; suffix=doc[body_end:]
@@ -200,7 +201,10 @@ def split_body(body):
         elif body.startswith('<w:p ', i) or body.startswith('<w:p>', i):
             j=body.find('</w:p>', i)+6; out.append(body[i:j]); i=j
         elif body.startswith('<w:sectPr', i):
-            j=body.find('</w:sectPr>', i)+11; out.append(body[i:j]); i=j
+            j=body.find('</w:sectPr>', i)+11
+            seg=body[i:j]
+            seg=seg.replace('w:header="0"','w:header="879"').replace('w:footer="0"','w:footer="1196"')
+            out.append(seg); i=j
         else:
             i+=1
     return out
