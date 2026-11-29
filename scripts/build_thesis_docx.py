@@ -59,7 +59,12 @@ def table(caption, rows):
     elif ncol==6:
         weights=[0.16,0.12,0.18,0.18,0.18,0.18]
     elif ncol==7:
-        weights=[0.15,0.17,0.10,0.26,0.11,0.11,0.10]
+        if caption.startswith('表 5-13'):
+            weights=[0.24,0.14,0.10,0.13,0.13,0.13,0.13]
+        else:
+            weights=[0.15,0.17,0.10,0.26,0.11,0.11,0.10]
+    elif ncol==8:
+        weights=[0.23,0.10,0.09,0.17,0.14,0.11,0.08,0.08]
     total=sum(weights)
     widths=[str(max(700,int(8220*w/total))) for w in weights]
     borders=('<w:tblBorders>'
