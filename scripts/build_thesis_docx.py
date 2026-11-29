@@ -175,10 +175,10 @@ def parse_md(path):
                 cap=blocks.pop()[1]
             blocks.append(('table',cap,rows)); continue
         if re.match(r'^\s*[-*]\s+',l) or re.match(r'^\s*\d+\.\s+',l):
-            items=[]
+            ordered=bool(re.match(r'^\s*\d+\.\s+',l)); items=[]
             while i<len(lines) and (re.match(r'^\s*[-*]\s+',lines[i]) or re.match(r'^\s*\d+\.\s+',lines[i])):
                 items.append(re.sub(r'^\s*(?:[-*]|\d+\.)\s+','',lines[i]).strip()); i+=1
-            blocks.append(('list',items)); continue
+            blocks.append(('list',items,ordered)); continue
         if re.match(r'^\[\d+\]\s', l):
             blocks.append(('p', l.strip())); i+=1; continue
         if l.startswith('>'):
@@ -356,7 +356,10 @@ def build_abstract(blocks):
             else:
                 out.append(para(t))
         elif b[0]=='list':
-            for it in b[1]: out.append(para('• '+strip_bold(it), indent=420, hanging=283))
+            ordered=b[2] if len(b)>2 else False
+            for k,it in enumerate(b[1],1):
+                prefix=('%d. '%k) if ordered else '• '
+                out.append(para(prefix+strip_bold(it), indent=420, hanging=(420 if ordered else 283)))
     return out
 
 REF_TARGETS=set()
@@ -443,10 +446,11 @@ def build_main(blocks, drawings):
             else:
                 out.append(para_refs(txt))
         elif b[0]=='list':
+            ordered=b[2] if len(b)>2 else False
             for k,it in enumerate(b[1],1):
                 it=strip_bold(it)
-                prefix='• '
-                out.append(para(prefix+it, indent=420, hanging=283))
+                prefix=('%d. '%k) if ordered else '• '
+                out.append(para(prefix+it, indent=420, hanging=(420 if ordered else 283)))
         elif b[0]=='quote':
             out.append(para(strip_bold(b[1]), indent=420))
         elif b[0]=='table':
