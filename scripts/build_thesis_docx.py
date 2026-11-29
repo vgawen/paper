@@ -200,8 +200,22 @@ for b in md_blocks:
 
 
 
+
+_BOOKMARK_ID=[1000]
+def bookmark_name(cap):
+    m=re.match(r'(图|表)\s*(\d+-\d+)',cap)
+    if not m: return None
+    kind='Fig' if m.group(1)=='图' else 'Tab'
+    return '_Ref_%s_%s'%(kind,m.group(2).replace('-','_'))
+
 def caption_para(text, kind):
-    return para(text, style='aa', bold=True, align='center', size=21, keepnext=(kind=='表'))
+    p=para(text, style='aa', bold=True, align='center', size=21, keepnext=(kind=='表'))
+    name=bookmark_name(text)
+    if not name: return p
+    bid=_BOOKMARK_ID[0]; _BOOKMARK_ID[0]+=1
+    p=p.replace('</w:pPr>','</w:pPr><w:bookmarkStart w:id="%d" w:name="%s"/>'%(bid,name),1)
+    p=p.replace('</w:p>','<w:bookmarkEnd w:id="%d"/></w:p>'%bid,1)
+    return p
 
 def field_para(instr):
     return ('<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>'
@@ -218,7 +232,12 @@ def index_block():
         page=data.get(cap,0)
         ppr=('<w:pPr><w:pStyle w:val="aa"/><w:ind w:firstLine="0"/>'
              '<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="8300"/></w:tabs></w:pPr>')
-        return ('<w:p>%s%s<w:r><w:tab/></w:r>%s</w:p>'%(ppr,run(cap),run(str(page))))
+        name=bookmark_name(cap)
+        if name:
+            body='<w:hyperlink w:anchor="%s" w:history="1">%s</w:hyperlink>'%(name,run(cap))
+        else:
+            body=run(cap)
+        return ('<w:p>%s%s<w:r><w:tab/></w:r>%s</w:p>'%(ppr,body,run(str(page))))
     figs=[c for c in data if c.startswith('图 ')]
     tabs=[c for c in data if c.startswith('表 ')]
     h1=para('图索引', style=None, bold=True, align='center', pagebreak=True, size=32, font_cn='黑体')
