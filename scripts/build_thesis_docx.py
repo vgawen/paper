@@ -268,14 +268,46 @@ def bookmark_name(cap):
     kind='Fig' if m.group(1)=='图' else 'Tab'
     return '_Ref_%s_%s'%(kind,m.group(2).replace('-','_'))
 
+def fld(instr, result, size=24):
+    return ('<w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+            '<w:r><w:instrText xml:space="preserve"> %s </w:instrText></w:r>'
+            '<w:r><w:fldChar w:fldCharType="separate"/></w:r>%s'
+            '<w:r><w:fldChar w:fldCharType="end"/></w:r>')%(instr, run(result,size=size))
+
+CAP_RE=re.compile(r'^(图|表)\s*(\d+)-(\d+)[\s　]+(.*)$')
 def caption_para(text, kind):
-    p=para(text, style='aa', bold=False, align='center', size=24, keepnext=(kind=='表'), first_line=0, spacing='<w:spacing w:before="120" w:after="120"/>')
-    name=bookmark_name(text)
-    if not name: return p
-    bid=_BOOKMARK_ID[0]; _BOOKMARK_ID[0]+=1
-    p=p.replace('</w:pPr>','</w:pPr><w:bookmarkStart w:id="%d" w:name="%s"/>'%(bid,name),1)
-    p=p.replace('</w:p>','<w:bookmarkEnd w:id="%d"/></w:p>'%bid,1)
-    return p
+    m=CAP_RE.match(text)
+    if not m:
+        return para(text, style='aa', bold=False, align='center', size=24, keepnext=(kind=='表'), first_line=0, spacing='<w:spacing w:before="120" w:after="120"/>')
+    label,ch,seq,title=m.group(1),m.group(2),m.group(3),m.group(4)
+    whole='_Ref_%s_%s_%s'%('Fig' if label=='图' else 'Tab',ch,seq)
+    num='_Num_%s_%s_%s'%('Fig' if label=='图' else 'Tab',ch,seq)
+    b1=_BOOKMARK_ID[0]; _BOOKMARK_ID[0]+=1
+    b2=_BOOKMARK_ID[0]; _BOOKMARK_ID[0]+=1
+    ppr='<w:pPr><w:pStyle w:val="aa"/>'+('<w:keepNext/>' if kind=='表' else '')+'<w:spacing w:before="120" w:after="120"/><w:jc w:val="center"/><w:ind w:firstLine="0"/></w:pPr>'
+    body=('<w:bookmarkStart w:id="%d" w:name="%s"/>'%(b1,whole)
+          +'<w:bookmarkStart w:id="%d" w:name="%s"/>'%(b2,num)
+          +run(label+' ',size=24)
+          +fld('STYLEREF 1 \\s',ch)
+          +run('-',size=24)
+          +fld('SEQ %s \\* ARABIC \\s 1'%label,seq)
+          +'<w:bookmarkEnd w:id="%d"/>'%b2
+          +run('　'+title,size=24)
+          +'<w:bookmarkEnd w:id="%d"/>'%b1)
+    return '<w:p>'+ppr+body+'</w:p>'
+
+def para_refs(text):
+    out=[]; pos=0
+    for m in re.finditer(r'(图|表)\s*(\d+)-(\d+)', text):
+        key=m.group(1)+' '+m.group(2)+'-'+m.group(3)
+        if key not in REF_TARGETS: continue
+        if m.start()>pos: out.append(run(text[pos:m.start()]))
+        bm='_Num_%s_%s_%s'%('Fig' if m.group(1)=='图' else 'Tab',m.group(2),m.group(3))
+        out.append(fld('REF %s \\h'%bm,m.group(0)))
+        pos=m.end()
+    if not out: return para(text)
+    if pos<len(text): out.append(run(text[pos:]))
+    return '<w:p><w:pPr><w:pStyle w:val="aa"/></w:pPr>'+''.join(out)+'</w:p>'
 
 def field_para(instr):
     return ('<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>'
@@ -286,25 +318,11 @@ def field_para(instr):
             '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>')%instr
 
 def index_block():
-    import json,os
-    data=json.load(open('scripts/index_pages.json',encoding='utf-8'))
-    def entry(cap):
-        page=data.get(cap,0)
-        ppr=('<w:pPr><w:pStyle w:val="aa"/><w:ind w:firstLine="0"/>'
-             '<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="8300"/></w:tabs></w:pPr>')
-        name=bookmark_name(cap)
-        if name:
-            body='<w:hyperlink w:anchor="%s" w:history="1">%s</w:hyperlink>'%(name,run(cap))
-        else:
-            body=run(cap)
-        return ('<w:p>%s%s<w:r><w:tab/></w:r>%s</w:p>'%(ppr,body,run(str(page))))
-    figs=[c for c in data if c.startswith('图 ')]
-    tabs=[c for c in data if c.startswith('表 ')]
     h1=para('图索引', style=None, bold=True, align='center', pagebreak=True, size=32, font_cn='黑体')
-    body1=[entry(c) for c in figs]
+    f1=field_para('TOC \\h \\z \\c "图"')
     h2=para('表索引', style=None, bold=True, align='center', pagebreak=True, size=32, font_cn='黑体')
-    body2=[entry(c) for c in tabs]
-    return [h1]+body1+[h2]+body2
+    f2=field_para('TOC \\h \\z \\c "表"')
+    return [h1,f1,h2,f2]
 
 def toc_block():
     h=para('目录', style=None, bold=True, align='center', pagebreak=True, size=32, font_cn='黑体')
@@ -341,6 +359,14 @@ def build_abstract(blocks):
             for it in b[1]: out.append(para('• '+strip_bold(it), indent=420, hanging=283))
     return out
 
+REF_TARGETS=set()
+for b in md_blocks:
+    if b[0]=='img':
+        mm=CAP_RE.match(b[1])
+        if mm: REF_TARGETS.add(mm.group(1)+' '+mm.group(2)+'-'+mm.group(3))
+    elif b[0]=='p':
+        mm=CAP_RE.match(strip_bold(b[1]))
+        if mm and mm.group(4).strip(): REF_TARGETS.add(mm.group(1)+' '+mm.group(2)+'-'+mm.group(3))
 # build main body from chapter1 onward
 main_blocks=[]; started=False
 for b in md_blocks:
@@ -415,7 +441,7 @@ def build_main(blocks, drawings):
                 out.append(para(body, style='a8', first_line=0, size=21, wrap=True, cite=False, num_id=1,
                                 spacing='<w:spacing w:after="60" w:line="312" w:lineRule="auto"/>'))
             else:
-                out.append(para(txt))
+                out.append(para_refs(txt))
         elif b[0]=='list':
             for k,it in enumerate(b[1],1):
                 it=strip_bold(it)
