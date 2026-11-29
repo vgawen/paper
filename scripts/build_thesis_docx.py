@@ -196,7 +196,7 @@ for b in md_blocks:
 
 
 def caption_para(text, kind):
-    return para(text, style='aa', bold=True, align='center', size=21, keepnext=True)
+    return para(text, style='aa', bold=True, align='center', size=21, keepnext=(kind=='表'))
 
 def field_para(instr):
     return ('<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>'
@@ -255,7 +255,9 @@ for b in md_blocks:
     if started: main_blocks.append(b)
 
 
-NEW_DIMS={'2-1':(1600,1000),'3-1':(1600,1000),'3-2':(1600,1000),'3-3':(1600,700),'3-4':(1600,1000)}
+NEW_DIMS={'2-1':(1600,1000),'3-1':(1600,1000),'3-2':(1600,1000),'3-3':(1600,700),'3-4':(1600,1000),
+ '5-1':(1852,1339),'5-2':(1868,920),'5-3':(1868,890),'5-4':(1779,1179),
+ '5-5':(1840,939),'5-6':(1868,920),'5-7':(1838,661),'5-8':(1868,939)}
 def resize_drawing(p, key, max_cx=5200000):
     if key in NEW_DIMS:
         w,h=NEW_DIMS[key]; ncx,ncy=max_cx,int(max_cx*h/w)
