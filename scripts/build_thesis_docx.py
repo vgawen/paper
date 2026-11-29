@@ -489,6 +489,18 @@ with zipfile.ZipFile(OUT,'w',zipfile.ZIP_DEFLATED) as zo:
         data=z.read(item.filename)
         if item.filename=='word/document.xml':
             data=new_doc.encode('utf-8')
+        elif item.filename=='word/styles.xml':
+            sx=data.decode('utf-8')
+            for sid in ('TOC1','TOC2','TOC3'):
+                m=re.search(r'<w:style [^>]*w:styleId="%s".*?</w:style>'%sid,sx,re.S)
+                if not m: continue
+                seg=m.group(0); new=seg
+                new=re.sub(r'<w:tab w:val="right" w:leader="dot" w:pos="\d+"/>','<w:tab w:val="right" w:leader="dot" w:pos="8221"/>',new)
+                new=re.sub(r'<w:ind([^/]*?) w:rightChars="\d+" w:right="\d+"',r'<w:ind\1',new)
+                if '<w:tab ' not in new:
+                    new=new.replace('<w:pPr>','<w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="8221"/></w:tabs>',1)
+                sx=sx.replace(seg,new)
+            data=sx.encode('utf-8')
         elif item.filename=='word/_rels/document.xml.rels':
             data=data.replace(b'</Relationships>',
               b'<Relationship Id="rId90" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer2.xml"/></Relationships>')
