@@ -40,10 +40,10 @@ class SVG:
         self.icon(x+54,y+h/2,26,LIGHT.get(accent,COL['blueL']),ICONS[icon])
         self.text(x+96,y+h/2-4 if sub else y+h/2+8,title,tsize,COL['ink'],'600','start')
         if sub: self.text(x+96,y+h/2+28,sub,ssize,COL['sub'],'400','start')
-    def group(self,x,y,w,h,label,color,dash='10 8',fill=None):
+    def group(self,x,y,w,h,label,color,dash='10 8',fill=None,label_dy=36):
         fill=fill or '#fff'
         self.rect(x,y,w,h,fill=fill,stroke=color,sw=3,rx=28,dash=dash,shadow=False)
-        self.text(x+32,y+36,label,22,color,'700','start')
+        self.text(x+32,y+label_dy,label,22,color,'700','start')
     def pill(self,x,y,w,h,text,color):
         self.rect(x,y,w,h,fill=LIGHT.get(color,'#F1F5F9'),stroke=color,sw=2,rx=h/2,shadow=False)
         self.text(x+w/2,y+h/2+7,text,20,COL['ink'],'600')
@@ -84,15 +84,15 @@ def fig21():
     s.text(190,220,'B1 浏览器 E2E',20,COL['sub'],'600','start')
     s.text(190,500,'B0 单元/组件',20,COL['sub'],'600','start')
     cards=[
-        (300,240,360,170,'通用生成与修复','与具体代码变更无关','#94A3B8','plus'),
-        (700,240,360,170,'端到端生成','不读取代码变更','#60A5FA','play'),
-        (1100,240,360,170,'本文方法','选择 + 缺口生成','#10B981','check'),
-        (300,520,360,170,'经典 RTS','源码/依赖级，方法成熟','#94A3B8','db'),
-        (700,520,360,170,'变更感知修复','停在单元/接口层','#A78BFA','gear'),
-        (1100,520,360,170,'文件级 E2E 迁移','相邻方向，机制未细化','#FBBF24','branch'),
+        (300,240,360,170,'端到端生成与修复','不读取代码变更','#60A5FA','play',19),
+        (700,240,360,170,'文件级 E2E 迁移','相邻方向，机制未细化','#FBBF24','branch',20),
+        (1100,240,360,170,'本文方法','选择 + 缺口生成','#10B981','check',22),
+        (300,520,360,170,'通用生成与修复','与具体代码变更无关','#94A3B8','plus',19),
+        (700,520,360,170,'经典 RTS','源码/依赖级，方法成熟','#94A3B8','db',21),
+        (1100,520,360,170,'变更感知生成与修复','停在单元/接口层','#A78BFA','gear',18),
     ]
-    for x,y,w,h,t,sub,c,ic in cards:
-        s.card(x,y,w,h,t,sub,c,ic,fill='#fff',tsize=24,ssize=17)
+    for x,y,w,h,t,sub,c,ic,ts in cards:
+        s.card(x,y,w,h,t,sub,c,ic,fill='#fff',tsize=ts,ssize=15)
     # highlight target
     s.rect(1088,228,384,194,fill='none',stroke=COL['green'],sw=4,rx=22,dash='8 6',shadow=False)
     s.text(1265,205,'研究空白',20,COL['green'],'700')
@@ -106,21 +106,25 @@ def fig31():
     s.text(1360,50,'输出',30,COL['ink'],'700')
     for y,t,sub,c,ic in [(110,'旧版本','提供覆盖映射',COL['blue'],'db'),(300,'代码变更','本次变更与变更实体',COL['purple'],'branch'),(490,'新版本','运行与分诊环境',COL['green'],'play')]:
         s.card(60,y,380,150,t,sub,c,ic,fill='#F8FAFC')
-    s.group(500,90,760,650,'选择与生成闭环',COL['blue'],fill=COL['blueBg'])
+    s.group(500,90,760,650,'选择与生成闭环',COL['blue'],fill=COL['blueBg'],label_dy=46)
     for x,y,t,sub,c,ic in [(540,170,'测试—代码图','测试与源码实体映射',COL['blue'],'branch'),(900,170,'语义界面差分','源码变更到界面锚点',COL['purple'],'branch'),(540,340,'运行分诊','失败归类与修复候选',COL['orange'],'gear'),(900,340,'缺口生成','未覆盖变更的定向生成',COL['green'],'plus'),(720,510,'选择集与回填','安全选测，新测试回填',COL['blue'],'filter')]:
         s.card(x,y,320,130,t,sub,c,ic,fill='#fff',ssize=13)
     s.line(860,235,900,235); s.line(860,405,900,405)
     s.line(700,300,700,340); s.line(1060,300,1060,340)
     s.line(700,470,760,510); s.line(1060,470,1000,510)
     s.card(1320,300,230,160,'目标测试集','通过或修复通过',COL['green'],'play',fill=COL['greenBg'])
-    s.line(1180,575,1260,575); s.line(1260,575,1260,460)
+    s.line(1040,575,1240,575,COL['gray'],3)
+    s.line(1240,575,1240,380,COL['gray'],3)
+    s.line(1240,380,1320,380,COL['gray'],3)
+    s.line(1435,460,1435,700,COL['green'],3,'8 6',arrow=False)
+    s.line(1435,700,250,700,COL['green'],3,'8 6',arrow=False)
+    s.line(250,700,250,640,COL['green'],3,'8 6',arrow=True)
+    s.text(900,672,'回填：新测试并入测试集',18,'#047857','600')
     s.group(500,790,760,150,'评估基准（仅用于评估）',COL['orange'],fill=COL['orangeBg'])
     s.text(560,855,'新旧版本可观测结果差异',20,COL['ink'],'400','start')
     s.text(560,890,'不参与选择、修复与生成',20,COL['sub'],'400','start')
     s.icon(1180,865,28,COL['orangeL'],ICONS['chart'])
     s.line(880,740,880,790,'#94A3B8',3,'8 6')
-    s.curve('M1320,390 C1220,120 900,80 440,180',COL['green'],3,'10 8')
-    s.text(900,105,'回填：新测试并入测试集',20,'#047857','600')
     s.save('fig3_1_arch.svg')
 
 # ---------- Fig 3-2 ----------
@@ -141,13 +145,13 @@ def fig32():
         s.circle(x+30,260,22,c,'#fff',2)
         s.text(x+30,268,num,22,'#fff','700')
     for x in [330,640,950,1260]:
-        s.line(x,355,x+22,355,COL['gray'],3)
+        s.line(x,355,x+30,355,COL['gray'],3)
     # feedback
     s.curve('M1380,460 C1380,600 300,620 220,470',COL['green'],3,'10 8')
     s.text(800,600,'回填：修复或生成通过的测试并入 T，下一轮重新建边',20,'#047857','600')
-    s.group(70,680,1460,170,'评估侧（仅用于评估，不参与选择与生成）',COL['orange'],fill=COL['orangeBg'])
-    s.text(120,755,'旧版本与新版本全量执行',22,COL['ink'],'600','start')
-    s.text(120,795,'对比可观测结果，得到经验受影响集',22,COL['sub'],'400','start')
+    s.group(70,680,1460,170,'评估侧（仅用于评估，不参与选择与生成）',COL['orange'],fill=COL['orangeBg'],label_dy=46)
+    s.text(120,772,'旧版本与新版本全量执行',22,COL['ink'],'600','start')
+    s.text(120,808,'对比可观测结果，得到经验受影响集',22,COL['sub'],'400','start')
     s.icon(1400,780,30,COL['orangeL'],ICONS['chart'])
     s.line(800,630,800,680,'#94A3B8',3,'8 6')
     s.save('fig3_2_loop.svg')
@@ -169,11 +173,11 @@ def fig33():
     pipe=[(840,'变更实体集 Δ'),(1080,'反向索引'),(1320,'触达测试集')]
     for i,(x,t) in enumerate(pipe):
         s.pill(x,140,220,56,t,COL['green'])
-        if i<2: s.line(x+210,168,x+240,168,COL['gray'],3)
+        if i<2: s.line(x+220,168,x+240,168,COL['gray'],3)
     s.card(840,260,300,110,'重解析文件','更新结构与界面边',COL['blue'],'doc',fill='#fff',tsize=22,ssize=16)
     s.card(1180,260,300,110,'重插桩触达','更新执行与导航边',COL['orange'],'play',fill='#fff',tsize=22,ssize=16)
     s.card(1010,430,300,110,'其余边复用','新映射与旧映射一致',COL['green'],'check',fill='#fff',tsize=22,ssize=16)
-    s.line(990,315,1180,315,COL['gray'],3); s.line(1330,370,1200,430,COL['gray'],3)
+    s.line(1140,315,1180,315,COL['gray'],3); s.line(1330,370,1160,426,COL['gray'],3)
     s.text(1175,580,'重建只与变更规模成正比',20,COL['sub'],'600')
     s.h=700
     s.save('fig3_3_mapper.svg')
@@ -184,7 +188,7 @@ def fig34():
     # column 1
     s.group(50,90,430,560,'① 节点抽取',COL['blue'],fill=COL['blueBg'])
     s.card(85,150,360,120,'界面源码','组件、标签与可见文本',COL['blue'],'doc',fill='#fff',tsize=24,ssize=17)
-    s.line(265,270,265,320,COL['gray'],3)
+    s.line(265,270,265,330,COL['gray'],3)
     nodes=[('可见文本','“提交订单”'),('测试标识','cart-add'),('角色','button'),('无障碍标签','提交')]
     for i,(k,v) in enumerate(nodes):
         y=330+i*72
@@ -194,14 +198,14 @@ def fig34():
     s.card(555,160,370,100,'第一轮：按节点键','键相同则视为同一节点',COL['purple'],'branch',fill='#fff',tsize=22,ssize=16)
     s.card(555,300,370,100,'第二轮：回退匹配','同标签且同测试标识/事件',COL['purple'],'search',fill='#fff',tsize=22,ssize=16)
     s.card(555,440,370,100,'两轮均未命中','旧节点删除，新节点新增',COL['orange'],'plus',fill='#fff',tsize=22,ssize=16)
-    s.line(455,395,555,395,COL['gray'],3)
+    s.line(480,395,555,395,COL['gray'],3)
     # column 3
     s.group(1000,90,550,560,'③ 变更分类',COL['green'],fill=COL['greenBg'])
     types=[('新增','新出现的界面节点',COL['green'],'plus'),('删除','不再存在的旧节点',COL['orange'],'wrench'),('修改','同一节点字段变化',COL['blue'],'gear')]
     for i,(t,sub,c,ic) in enumerate(types):
         y=150+i*135
         s.card(1035,y,480,105,t,sub,c,ic,fill='#fff',tsize=24,ssize=17)
-    s.line(965,395,1000,395,COL['gray'],3)
+    s.line(960,395,1000,395,COL['gray'],3)
     # example strip
     s.group(50,690,1500,220,'示例：从界面变更到节点级差异',COL['gray'],fill='#F8FAFC')
     s.card(90,750,440,120,'例 A：测试标识变化','cart-add → cart-add-btn',COL['blue'],'search',fill='#fff',tsize=22,ssize=17)

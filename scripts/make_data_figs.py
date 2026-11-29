@@ -150,7 +150,7 @@ def fig55():
     colors=['#94A3B8','#60A5FA','#3B82F6','#2563EB','#F59E0B','#D97706']
     bars=ax.barh(range(len(vals))[::-1],vals,color=colors,height=0.62)
     ax.set_yticks(range(len(vals))[::-1]); ax.set_yticklabels(labels)
-    ax.set_xscale('log'); ax.set_xlim(8,12000)
+    ax.set_xscale('log'); ax.set_xlim(8,40000)
     ax.set_xlabel('样本数（对数轴）'); ax.grid(axis='x')
     for b,v in zip(bars,vals):
         pct=v/9604*100

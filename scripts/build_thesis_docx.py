@@ -45,7 +45,8 @@ def symbol_runs(text,bold=False,size=None,font_cn='宋体',vert=None):
     if pos<len(text): out.append(run(text[pos:],bold=bold,size=size,font_cn=font_cn,vert=vert))
     return ''.join(out) if out else run(text,bold=bold,size=size,font_cn=font_cn,vert=vert)
 
-def runs_text(text,bold=False,size=None,font_cn='宋体'):
+def runs_text(text,bold=False,size=None,font_cn='宋体',cite=True):
+    if not cite: return symbol_runs(text,bold=bold,size=size,font_cn=font_cn)
     out=[]; pos=0
     for m in CITE_RE.finditer(text):
         if not is_citation(m.group(1)): continue
@@ -55,11 +56,12 @@ def runs_text(text,bold=False,size=None,font_cn='宋体'):
     if pos<len(text): out.append(symbol_runs(text[pos:],bold=bold,size=size,font_cn=font_cn))
     return ''.join(out) if out else symbol_runs(text,bold=bold,size=size,font_cn=font_cn)
 
-def para(text, style='aa', bold=False, align=None, indent=None, hanging=None, pagebreak=False, size=None, font_cn='宋体', keepnext=False):
+def para(text, style='aa', bold=False, align=None, indent=None, hanging=None, pagebreak=False, size=None, font_cn='宋体', keepnext=False, wrap=False, cite=True):
     ppr='<w:pPr>'
     if style: ppr+='<w:pStyle w:val="%s"/>'%style
     if pagebreak: ppr+='<w:pageBreakBefore/>'
     if keepnext: ppr+='<w:keepNext/>'
+    if wrap: ppr+='<w:wordWrap w:val="0"/>'
     if align: ppr+='<w:jc w:val="%s"/>'%align
     if indent is not None or hanging is not None:
         attrs=''
@@ -67,7 +69,7 @@ def para(text, style='aa', bold=False, align=None, indent=None, hanging=None, pa
         if hanging is not None: attrs+=' w:hanging="%d"'%hanging
         ppr+='<w:ind%s/>'%attrs
     ppr+='</w:pPr>'
-    return '<w:p>%s%s</w:p>'%(ppr,runs_text(text,bold=bold,size=size,font_cn=font_cn))
+    return '<w:p>%s%s</w:p>'%(ppr,runs_text(text,bold=bold,size=size,font_cn=font_cn,cite=cite))
 
 def heading(text, level):
     style={'1':'1','2':'2','3':'3'}.get(level,'3')
@@ -167,6 +169,8 @@ def parse_md(path):
             while i<len(lines) and (re.match(r'^\s*[-*]\s+',lines[i]) or re.match(r'^\s*\d+\.\s+',lines[i])):
                 items.append(re.sub(r'^\s*(?:[-*]|\d+\.)\s+','',lines[i]).strip()); i+=1
             blocks.append(('list',items)); continue
+        if re.match(r'^\[\d+\]\s', l):
+            blocks.append(('p', l.strip())); i+=1; continue
         if l.startswith('>'):
             txt=[]
             while i<len(lines) and lines[i].startswith('>'):
@@ -387,7 +391,7 @@ def build_main(blocks, drawings):
             if is_formula(txt):
                 out.append(eq_para(txt))
             elif txt.startswith('[') and re.match(r'^\[\d+\]',txt):
-                out.append(para(txt, indent=0, hanging=425))
+                out.append(para(txt, indent=0, hanging=425, wrap=True, cite=False))
             else:
                 out.append(para(txt))
         elif b[0]=='list':
