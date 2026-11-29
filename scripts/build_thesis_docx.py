@@ -56,26 +56,36 @@ def runs_text(text,bold=False,size=None,font_cn='宋体',cite=True):
     if pos<len(text): out.append(symbol_runs(text[pos:],bold=bold,size=size,font_cn=font_cn))
     return ''.join(out) if out else symbol_runs(text,bold=bold,size=size,font_cn=font_cn)
 
-def para(text, style='aa', bold=False, align=None, indent=None, hanging=None, pagebreak=False, size=None, font_cn='宋体', keepnext=False, wrap=False, cite=True):
+def para(text, style='aa', bold=False, align=None, indent=None, hanging=None, pagebreak=False, size=None, font_cn='宋体', keepnext=False, wrap=False, cite=True, spacing=None, first_line=None, no_bold=False, num_id=None):
     ppr='<w:pPr>'
     if style: ppr+='<w:pStyle w:val="%s"/>'%style
     if pagebreak: ppr+='<w:pageBreakBefore/>'
     if keepnext: ppr+='<w:keepNext/>'
+    if num_id is not None: ppr+='<w:numPr><w:ilvl w:val="0"/><w:numId w:val="%d"/></w:numPr>'%num_id
     if wrap: ppr+='<w:wordWrap w:val="0"/>'
+    if spacing: ppr+=spacing
     if align: ppr+='<w:jc w:val="%s"/>'%align
-    if indent is not None or hanging is not None:
+    if indent is not None or hanging is not None or first_line is not None:
         attrs=''
         if indent is not None: attrs+=' w:left="%d"'%indent
         if hanging is not None: attrs+=' w:hanging="%d"'%hanging
+        if first_line is not None: attrs+=' w:firstLine="%d"'%first_line
         ppr+='<w:ind%s/>'%attrs
     ppr+='</w:pPr>'
-    return '<w:p>%s%s</w:p>'%(ppr,runs_text(text,bold=bold,size=size,font_cn=font_cn,cite=cite))
+    out='<w:p>%s%s</w:p>'%(ppr,runs_text(text,bold=bold,size=size,font_cn=font_cn,cite=cite))
+    if no_bold: out=out.replace('<w:rPr>','<w:rPr><w:b w:val="0"/>')
+    return out
 
 def heading(text, level):
-    style={'1':'1','2':'2','3':'3'}.get(level,'3')
-    # chapter page break
-    pb = (level==1)
-    return para(text, style=style, align='center' if level==1 else None, pagebreak=pb)
+    if level==1:
+        m=re.match(r'^第\s*\d+\s*章[\s　]*(.*)$', text)
+        if m:
+            return para(m.group(1), style='1', align='center', pagebreak=True, size=36, font_cn='黑体', no_bold=True, num_id=4,
+                        spacing='<w:spacing w:before="360" w:after="240" w:line="360" w:lineRule="auto"/>')
+        return para(text, style='1', align='center', pagebreak=True, size=36, font_cn='黑体', no_bold=True, num_id=0,
+                    spacing='<w:spacing w:before="360" w:after="240" w:line="360" w:lineRule="auto"/>')
+    style={2:'2',3:'31'}.get(level,'31')
+    return para(text, style=style, no_bold=True)
 
 def table(caption, rows):
     keep=7<=len(rows)<=9
@@ -259,7 +269,7 @@ def bookmark_name(cap):
     return '_Ref_%s_%s'%(kind,m.group(2).replace('-','_'))
 
 def caption_para(text, kind):
-    p=para(text, style='aa', bold=True, align='center', size=21, keepnext=(kind=='表'))
+    p=para(text, style='aa', bold=False, align='center', size=24, keepnext=(kind=='表'), first_line=0, spacing='<w:spacing w:before="120" w:after="120"/>')
     name=bookmark_name(text)
     if not name: return p
     bid=_BOOKMARK_ID[0]; _BOOKMARK_ID[0]+=1
@@ -311,12 +321,22 @@ def build_abstract(blocks):
     for b in blocks:
         if b[0]=='h':
             txt=b[2]
-            if txt in ('摘要','Abstract'):
-                out.append(para(txt, style=None, bold=True, align='center', pagebreak=(txt=='Abstract'), size=32, font_cn='黑体'))
+            if txt=='摘要':
+                out.append(para(txt, style=None, bold=False, align='center', size=36, font_cn='黑体', no_bold=True,
+                                spacing='<w:spacing w:before="117" w:after="0" w:line="220" w:lineRule="auto"/>'))
+            elif txt=='Abstract':
+                out.append(para(txt, style=None, bold=False, align='center', pagebreak=True, size=36, font_cn='Times New Roman', no_bold=True,
+                                spacing='<w:spacing w:before="104" w:after="0" w:line="234" w:lineRule="auto"/>'))
             else:
                 out.append(heading(txt,b[1]))
         elif b[0]=='p':
-            out.append(para(strip_bold(b[1])))
+            t=strip_bold(b[1])
+            if t.startswith('关键词'):
+                out.append(para(t, style='aa', size=24, first_line=0, spacing='<w:spacing w:before="79" w:after="0" w:line="220" w:lineRule="auto"/>'))
+            elif t.startswith('Keywords'):
+                out.append(para(t, style='aa', size=24, indent=1276, hanging=1276, spacing='<w:spacing w:before="78" w:after="0" w:line="335" w:lineRule="auto"/>'))
+            else:
+                out.append(para(t))
         elif b[0]=='list':
             for it in b[1]: out.append(para('• '+strip_bold(it), indent=420, hanging=283))
     return out
@@ -391,7 +411,9 @@ def build_main(blocks, drawings):
             if is_formula(txt):
                 out.append(eq_para(txt))
             elif txt.startswith('[') and re.match(r'^\[\d+\]',txt):
-                out.append(para(txt, indent=0, hanging=425, wrap=True, cite=False))
+                body=re.sub(r'^\[\d+\]\s*','',txt)
+                out.append(para(body, style='a8', first_line=0, size=21, wrap=True, cite=False, num_id=1,
+                                spacing='<w:spacing w:after="60" w:line="312" w:lineRule="auto"/>'))
             else:
                 out.append(para(txt))
         elif b[0]=='list':
@@ -415,10 +437,21 @@ def build_main(blocks, drawings):
 
 new_abstract=build_abstract(abs_blocks)
 new_main=build_main(main_blocks, drawing_map)
+SECT_BREAK=('<w:p><w:pPr><w:sectPr>'
+ '<w:headerReference w:type="default" r:id="rId11"/>'
+ '<w:footerReference w:type="default" r:id="rId90"/>'
+ '<w:pgSz w:w="11907" w:h="16839"/>'
+ '<w:pgMar w:top="2552" w:right="1701" w:bottom="2268" w:left="1985" w:header="879" w:footer="1196" w:gutter="0"/>'
+ '<w:cols w:space="425"/></w:sectPr></w:pPr></w:p>')
+new_main=[SECT_BREAK]+new_main
+if len(new_main)>1: new_main[1]=new_main[1].replace('<w:pageBreakBefore/>','',1)
 
-new_parts = parts[:idx_abs] + new_abstract + toc_block() + index_block() + new_main + [parts[-1]]
+final_sect=parts[-1]
+final_sect=final_sect.replace('<w:pgSz','<w:headerReference w:type="default" r:id="rId11"/><w:footerReference w:type="default" r:id="rId12"/><w:pgSz',1)
+new_parts = parts[:idx_abs] + new_abstract + toc_block() + index_block() + new_main + [final_sect]
 new_body=''.join(new_parts)
 new_doc=prefix+new_body+suffix
+new_doc=new_doc.replace('<w:footerReference w:type="default" r:id="rId12"/>','<w:footerReference w:type="default" r:id="rId90"/>',1)
 
 # write docx
 if os.path.exists(OUT): os.remove(OUT)
@@ -427,5 +460,12 @@ with zipfile.ZipFile(OUT,'w',zipfile.ZIP_DEFLATED) as zo:
         data=z.read(item.filename)
         if item.filename=='word/document.xml':
             data=new_doc.encode('utf-8')
+        elif item.filename=='word/_rels/document.xml.rels':
+            data=data.replace(b'</Relationships>',
+              b'<Relationship Id="rId90" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer2.xml"/></Relationships>')
+        elif item.filename=='[Content_Types].xml':
+            data=data.replace(b'</Types>',
+              b'<Override PartName="/word/footer2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>')
         zo.writestr(item,data)
+    zo.writestr('word/footer2.xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p/></w:ftr>')
 print('wrote',OUT,len(new_doc),flush=True)
