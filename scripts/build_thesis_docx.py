@@ -203,7 +203,6 @@ print('blocks',len(md_blocks),flush=True)
 # read docx
 z=zipfile.ZipFile(SRC)
 doc=z.read('word/document.xml').decode('utf-8')
-doc=re.sub(r'(<w:t[^>]*>2026</w:t>.{0,300}?<w:t[^>]*>年</w:t>.{0,300}?)<w:t[^>]*>11</w:t>', r'\1<w:t>12</w:t>', doc, flags=re.S)
 body_start=doc.find('<w:body>')+len('<w:body>')
 body_end=doc.rfind('</w:body>')
 prefix=doc[:body_start]; body=doc[body_start:body_end]; suffix=doc[body_end:]
