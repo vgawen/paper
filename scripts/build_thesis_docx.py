@@ -98,13 +98,15 @@ def table(caption, rows):
     total=sum(weights)
     if ncol==3:
         if caption.startswith('表 1-1'):
-            weights=[0.24,0.34,0.42]
+            weights=[0.22,0.40,0.38]
         elif caption.startswith('表 2-1'):
             weights=[0.30,0.45,0.25]
         else:
             weights=[0.28,0.40,0.32]
     elif ncol==2:
         weights=[0.45,0.55]
+    elif ncol==4 and caption.startswith('表 3-2'):
+        weights=[0.16,0.26,0.22,0.36]
     elif ncol==5:
         weights=[0.30,0.12,0.18,0.14,0.26]
     elif ncol==6:
@@ -489,6 +491,9 @@ with zipfile.ZipFile(OUT,'w',zipfile.ZIP_DEFLATED) as zo:
         data=z.read(item.filename)
         if item.filename=='word/document.xml':
             data=new_doc.encode('utf-8')
+        elif item.filename=='word/header1.xml':
+            data=data.replace('面向代码变更的 Web 端到端回归测试选择与生成'.encode('utf-8'),
+                              '面向代码变更的 Web 端到端回归测试选择与生成研究'.encode('utf-8'))
         elif item.filename=='word/styles.xml':
             sx=data.decode('utf-8')
             for sid in ('TOC1','TOC2','TOC3'):
