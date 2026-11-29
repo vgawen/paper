@@ -283,15 +283,15 @@ Sel    = SelCov ∪ SelUI
 
 **召回的安全边界（重要修正）**：四层归因把文件级覆盖缩窄到函数/变量/路由粒度，因此召回除 H1–H3 外还依赖两条**归因完备性**前提，合称 (H2′)：
 
-**(H2′-a) 静态引用边完备**：仅当变量**未被导出**且所在文件**无动态属性访问**（`obj[name]`、`window[k]`）时，才允许用 `references` 缩窄（该判据的实现见附录 A.1）；否则回退文件级。启发式 `calls` 边严禁参与缩减。该判据有单测覆盖（导出变量、动态访问两种情形均回退）。
+**(H2′-a) 静态引用边完备**：仅当变量**未被导出**且所在文件**无动态属性访问**（`obj[name]`、`window[k]`）时，才允许用 `references` 缩窄；否则回退文件级。启发式 `calls` 边严禁参与缩减。该判据有单测覆盖（导出变量、动态访问两种情形均回退）。
 
 **(H2′-b) 动态函数身份可匹配**：`executes` 边由 V8 函数级覆盖的 `functionName` 与静态函数节点按 (文件, 名字) 匹配得到。V8 对匿名箭头/高阶组件包装报空名（`React.memo(() => …)`、`forwardRef(…)`、`export default () => …` 实测均为 `''`），本文实现**显式过滤 `functionName === ''`** 以排除 Vite "import-即-覆盖"的顶层模块求值假阳性（§5.1 表 5-4）。这一过滤的代价是：匿名函数不会被当作独立可选中实体。为不因此漏选，归因采用三条保守规则：
 
 1. **归到外层具名实体**：改动行若落在匿名回调内，行号→实体映射会同时命中其外层具名函数/组件，`executes` 边按外层实体选择；常见 React 组件（`const Foo = () => …` 由 V8 推断名字）因此不受影响。
-2. **不可归因即回退**：既有文件若没有产生任何函数/变量/路由实体（顶层副作用、无法解析的语法等），且改动**不是纯注释/空行**，则整文件回退到文件级选择（回退实现见附录 A.1）；回退使用测试→文件的真实覆盖边 `coversFile`，而不是只沿具名函数的 `executes` 边找测试——否则"只有模块顶层求值、没有具名函数"的文件（数据模块、`export default () => …`）会回退成空集。纯注释改动选 0 是正确的，新增文件/新增声明也选 0——旧版本中不存在，旧测试不可能执行它。
-3. **限定名错位用唯一同名解析**：行号→实体返回裸名，而图节点用限定名（`file::Class::method`、`file::outer::inner`）。先按精确 id，再按"同文件唯一同名"解析（解析实现见附录 A.1）；同名歧义才回退文件级。
+2. **不可归因即回退**：既有文件若没有产生任何函数/变量/路由实体（顶层副作用、无法解析的语法等），且改动**不是纯注释/空行**，则整文件回退到文件级选择；回退使用测试→文件的真实覆盖边 `coversFile`，而不是只沿具名函数的 `executes` 边找测试——否则"只有模块顶层求值、没有具名函数"的文件（数据模块、`export default () => …`）会回退成空集。纯注释改动选 0 是正确的，新增文件/新增声明也选 0——旧版本中不存在，旧测试不可能执行它。
+3. **限定名错位用唯一同名解析**：行号→实体返回裸名，而图节点用限定名（`file::Class::method`、`file::outer::inner`）。先按精确 id，再按"同文件唯一同名"解析；同名歧义才回退文件级。
 
-纯注释判定不是按行首字符猜测：`isCommentOnlyChange` 用 TypeScript scanner 证明改动行的每个非空白字符都位于注释 trivia 内，模板字符串中的 `//` 不会被误判；JSX `{/* … */}` 的包裹花括号放行。该组判据有单测（24 项）覆盖；逐文件审计记录（附录 A.1）对受控主体 24 个过渡给出：3 个"零实体"文件全部是纯注释，回退 0 次，故表 5-1 的 0.8889 不变；同一审计对真实项目 9 个过渡给出 1 个非注释零实体（`customThemeCatalog.json` 数据文件），按规则回退文件级；该文件未被任何 E2E 覆盖记录命中（`cov_pertest` 无匹配），故回退为 no-op，表 5-4 的 9 过渡数字不变；测试文件已从应用源码 Δ 中排除。
+纯注释判定不是按行首字符猜测：纯注释判定模块用 TypeScript scanner 证明改动行的每个非空白字符都位于注释 trivia 内，模板字符串中的 `//` 不会被误判；JSX `{/* … */}` 的包裹花括号放行。该组判据有单测（24 项）覆盖；逐文件审计记录对受控主体 24 个过渡给出：3 个"零实体"文件全部是纯注释，回退 0 次，故表 5-1 的 0.8889 不变；同一审计对真实项目 9 个过渡给出 1 个非注释零实体（`customThemeCatalog.json` 数据文件），按规则回退文件级；该文件未被任何 E2E 用例覆盖，故回退为 no-op，表 5-4 的 9 过渡数字不变；测试文件已从应用源码 Δ 中排除。
 
 据此，命题 1 的条件安全在启用四层归因时扩展为 **(H2′)：对被裁剪的变量，其静态引用边集合是完备的；对动态边，函数身份可按名字匹配，或由上述保守规则触发回退**。局限是：该方法依赖未被压缩/混淆的函数名（实验均在 Vite dev server 下进行）；生产构建的函数名改写与字节偏移级匿名函数识别列为后续工作（§5.7）。**若上述规则均未触发而函数身份仍不可匹配，则存在理论漏选风险**——本文不声称 H2′ 在任意构建形态下成立。
 
@@ -372,7 +372,7 @@ DiffE2E 原型由五部分组成：
 4. **受控主体**：应用、历史与共享状态场景；
 5. **人工校准**：盲评包、预标注、一致率统计与回填。
 
-技术栈：Node.js（ESM、`node:test`）、Playwright + Chromium、CDP `page.coverage`（V8 覆盖）与 istanbul（Vite 项目）、git；Python3 仅用于读取 ReproBreak SQLite。各模块与产物路径见附录 A.1。
+技术栈：Node.js（ESM、`node:test`）、Playwright + Chromium、CDP `page.coverage`（V8 覆盖）与 istanbul（Vite 项目）、git；Python3 仅用于读取 ReproBreak SQLite。各模块与产物路径。
 
 ### 4.2 五个核心机制
 
@@ -386,66 +386,30 @@ DiffE2E 原型由五部分组成：
 
 **（5）缺口生成与评估。** 缺口检测以“变更单元 − 已选/已修测试覆盖单元”求差，函数/路由级缺口替代文件级“整文件零覆盖”。生成器抽取 `data-testid`、标签与可见文本，构造确定性兜底 spec；有 key 时把“新增路由 + 源码 + 断言可见结果”交给 LLM，无 diff 基线只给应用名。评估侧同时实现覆盖型 oracle 与非循环结果差异 oracle，以及可执行率、变更相关率、版本敏感率、变异杀伤率与净收益指标。
 
-### 4.3 关键接口与数据结构
+### 4.3 关键数据结构
 
-原型不引入数据库，所有中间态都是文件或纯对象，便于逐段复算：
-
-- **覆盖记录**：每个测试一个 JSON，形如 `{ test, files: [...] }`，按版本分目录存放（受控主体为 `subject/work/cov/vold|vnew`，真实项目由适配器的 `covRel` 指定）。`loadCov` 把它读成 `{ testId: files[] }`，这是映射器 `dynamic` 边的落盘形态。
-- **变更集 Δ**：`{ files: string[], changed: Record<file, { added: number[], removed: number[] }> }`，由 `parseUnifiedDiff` 产出；`changedEntities` 再把行号提升为函数/组件实体，供 `ui` 边与实体索引使用。
-- **UI 节点与边**：节点形如 `{ kind, key, tag, text, testId, ariaLabel, name }`，`semanticDiff` 输出 `ADD/REMOVE/MODIFY` 列表；`ui` 边即"测试源码按引号锚定引用了该节点的 `text/testId/ariaLabel/name`"。
-- **选择结果**：`Sel = SelCov ∪ SelUI`，以测试 id 数组表示；`targeted set` 是其中"运行通过 + 修复通过"的子集（§3.1 第 ④ 步），因此二者分母不同，正文报告中始终分开写。
-- **RQ1 数据集**：`experiments/out/rq1_dataset.jsonl` 每行一个过渡，含 `tag/type/changed_files/full/selected/affected/metrics`，后续统计与作图都只读这一份。
-- **RQ2 行**：每个（缺口, 臂）一条，记录 `executable / change_relevant / killed / change_sensitive / semantic_auto` 与生成文件路径；缺口来源用独立批次目录（`new5_v2_20261108`、`new10_20261108`）区分，不合并。
-- **RQ3 行**：每个断裂过渡一条，记录分诊类别、规则臂与 LLM 臂是否修复通过，以及修复前后 `TargetedSetUsability`。该指标定义为 `(selected_pass + repaired_pass) / |Sel ∩ Affected|`，生成用例不计入分母（实现见 `metrics.mjs`）。
-- **ReproBreak 行**：每条断裂记录仓库、断裂文件、修复后是否精确匹配真值新定位器，规则臂与 LLM 臂分开累计。
+原型以四类逻辑对象组织实验数据，不引入数据库：**覆盖记录**保存每条测试执行过的文件与函数；**变更实体集**由 diff 行号提升为函数、组件、路由与 UI 节点；**UI 语义节点**以 text/testId/role/aria/href/handler 为键；**选择集与目标测试集**分别表示覆盖臂与 UI 臂的并集、以及其中运行通过或修复通过的子集。四类对象既是选择、修复与生成的输入，也是统计口径的载体。
 
 ### 4.4 端到端数据流
 
-一次完整运行（对应图 3-1 与 §3.1 五步）按下列顺序发生，每一步都有独立落盘产物，可单独重跑：
+一次完整运行分为六步：准备旧版本覆盖、解析代码变更、在新版本上查询并运行选择集、失败分诊与轻量修复、形成 targeted set 并回填、缺口识别与定向生成。评估侧另有一条独立路径：新版本全量执行只用于构造覆盖型 oracle 与结果差异 oracle，不回流选择、修复或生成。受控主体与真实项目共享同一抽象流程，差别仅在数据接入方式。
 
-1. **准备旧版本**：`checkout(tag_old)` 后在旧版本上跑全量套件，`runSuite(covRel)` 以 `COV_OUT` 指定目录、`PW_JSON` 指定报告，产出 `cov/vold/*.json` 与 Playwright JSON 报告；失败用例不影响继续，`ok` 仅表示退出码。
-2. **取 diff**：`git diff tag_old tag_new` 经 `parseUnifiedDiff` 得到 Δ；受控主体只保留 `app/public/src/` 下的应用文件（含 `src/main.js`——它承载路由表，其改动正是"加路由"类过渡的来源），真实项目按适配器的 `srcGlob` 过滤。
-3. **在 M 上查询 `Sel`**：`selectByCoverage(cov_vold, Δ.files)` 给 `SelCov`，`selectByUiLocator(uiDiff, testSources)` 给 `SelUI`，`select` 取并集；若启用状态闭包，再用 `closeSelection` 扩张。此时尚未接触 V_new 的任何信息。
-4. **在新版本运行并分诊**：`checkout(tag_new)` 后只跑 `Sel`，`parseFailed` 把 JSON 报告转成失败集合；失败用例按 `classify` 分到三类。`STRUCTURAL_ONLY`/`EXPECTATION_CHANGE` 进入规则修复或 LLM 修复，修复后重跑。
-5. **形成 targeted set 并回填**：通过者与修复通过者构成本轮 targeted set（§3.1 第 ④ 步）；生成通过者与修复通过者一并并入 `T`，在下一轮第 ① 步重新插桩建边（§3.1 第 ⑤ 步）。
-6. **缺口识别与生成**：`coverageGap` 求"Δ 中未被 targeted set 覆盖的单元"，`generateForGap`/`specFromUiNodes` 产出 spec 写入 `tests/`，在 V_new 上执行；RQ2 的评估另做两件事——把 spec 放到 V_old 上跑（`change_sensitive`），以及对缺口源码做 `data-testid` 改名与可见文本追加变异（`run_rq2.mjs` 内部函数 `mutantsForGap`，至多 3 个），确认生成用例会失败（`killed`）。
-7. **仅评估路径**：V_new 全量执行只用于构造覆盖型 oracle 与结果差异 oracle `A_obs`，其输出不回流选择、修复或生成（图 3-1 的双线与 ✕）。`analyze.mjs` 读 `rq1_dataset.jsonl` 出统计与图 5-1～5-3，`aggregate.mjs` 汇总全部产物为报告。
+### 4.5 关键实现细节与运行环境
 
-真实项目的同一流程由 `experiments/real/engine.mjs` 驱动：`loadAdapter` 读适配器（`name/repoDir/specGlob/testOneCmd/covRel`），`installLive` 装依赖，`injectCdpCoverage` 改写导入注入 fixture，`runSuiteLive` 跑套件，`loadCovLive` 读回覆盖，`computeTransition` 组装与受控主体同构的一行结果。ReproBreak 走另一条更窄的链路：`reprobreak.mjs` 离线读 CSV 做刻画与可寻址率，`reprobreak_e2e.mjs` 对每条断裂用"父提交的断裂测试 + 应用非测试文件 diff"作输入，`repair` 与 LLM 各出一版，与真值新定位器比对。
+实现把失败当作一等数据：无 LLM key 时降级为确定性模板；生成用例不可执行直接计入统计；不可插桩的项目在入口处过滤；LLM 空输出、截断或格式错误时不参与多数票，协议 B 固定三次重复取多数票；存在共享状态副作用时用保守闭包扩张选择集。
 
-### 4.5 异常与回退路径
+运行环境为 Node.js、Playwright 与 Chromium；受控主体串行执行，以保证函数级覆盖能干净归因到单条测试；真实项目通过透明的覆盖注入获得逐测试覆盖。原型为本地工具链，不依赖数据库或常驻服务。
 
-实现把"失败"当作一等数据，而不是丢弃重试：
-
-- **无 API key**：`detectProvider` 返回 `stub`，`createClient` 直接返回确定性模板。整条 RQ1–RQ4 链路因此可在无网络环境复现；论文中标注为"真实 LLM"的数字明确来自有 key 的 DeepSeek 臂。
-- **生成不可执行**：生成 spec 在 V_new 上跑不通即记 `executable=false`，不重试、不人工润色，直接进入统计，避免把"多试几次总会过"混入可执行率。
-- **定位器多元素冲突**：Playwright strict mode 命中多个元素时该用例判失败，随后按分诊规则处理或记为不可用。§5.2 的 c03/nodiff 格即为该路径的真实例子，已单列更正。
-- **测试非零退出**：`runSuite` 捕获退出码而非抛出，覆盖与 JSON 报告照常产出，成本计时仍然有效（RQ4 的选择臂常含失败用例）。
-- **项目不可插桩**：`realproj/gate.mjs` 先探测 Playwright E2E、可用覆盖方式（Vite 走 istanbul，否则 CDP）、是否已有逐测试覆盖与 git 深度，不满足即拒绝纳入，避免"接入了但数据不可比"。
-- **真实坑位缺失**：ReproBreak 的 SQLite 未就绪时 `reprobreak_e2e.mjs` 直接输出 SKIPPED 并退出，不静默产出空结果。
-- **LLM 输出异常**：空 completion、被 `max_tokens` 截断、或未按格式返回时该次调用记为失败并保留原始错误信息，不参与多数票；ReproBreak 端到端脚本把逐条错误汇总在 `llmErrors` 中随产物写出；协议 B 因此固定重复三次取多数票（§5.6）。
-- **浏览器版本漂移**：历史批次要求 Playwright 1.54.0 + Chromium 1181，新装 1.61 会移除旧浏览器，故用 `PLAYWRIGHT_BROWSERS_PATH` 分目录隔离，默认缓存不动；复跑方式见 `REPRODUCE.md`。
-- **副作用导致漏选**：当覆盖边与 Δ 不相交但测试间存在共享状态依赖时，`closeSelection` 做保守闭包（宁多跑不漏），对应 §3.1 的状态依赖命题。
-
-### 4.6 依赖与部署
-
-- **运行时**：Node 24+（内置 `node:test`，无测试框架依赖）、Playwright + Chromium、git；Python3 仅在读取 ReproBreak SQLite 时需要。
-- **安装**：仓库根、`pipeline/`、`subject/base/`、`subject/sideeffect/` 各执行一次 `npm install`，再 `npx playwright install chromium`；`node_modules/` 与 `real/cand_coverage/` 不入库，缺失时相关用例自动 skip。
-- **配置**：受控主体的 `playwright.config.ts` 固定 `workers: 1`、`fullyParallel: false`、`timeout: 8000`、`expect.timeout: 2500`、`baseURL: http://localhost:5181`，由 `webServer` 自动拉起 `app/server.mjs`；串行执行是为了让 CDP 覆盖能干净归因到单条用例。
-- **密钥**：通过 `node --env-file=.env` 注入，`.env` 不入库；无密钥时全部降级为 stub。
-- **产物**：统一写 `experiments/out/`（数据集、汇总、图）与 `realproj/results/`（ReproBreak），文件即接口，不使用数据库或常驻服务。
-- **部署形态**：原型是本地 CLI 工具链而非服务；唯一的容器化需求来自 ReproBreak 的执行验证版（Docker overwrite），本文未实现，列为后续工作（§5.7）。
-
-### 4.7 受控被测主体
+### 4.6 受控被测主体
 
 受控被测应用含 6+ 路由与共享工具，脚本化构造 25 个 commit（`c00..c24`）、24 个变更过渡，覆盖 8 类变更：`ui_text / logic / new_feature_gap / multi_file / locator_break / assertion_break / route / refactor_noise`。replay 引擎按 tag checkout 重放。全流程零外部依赖、可一键复现。
 
-### 4.8 对照臂与指标
+### 4.7 对照臂与指标
 
 - **RQ1 基线**：`retest_all`（全量）、`random_k`（同规模随机）、`static_heuristic`（静态路由/组件启发式），以及信号消融 `coverage_only / uidiff_only / dual`。
 - **指标**：`Reduction = 1 − |Sel|/|S|`；`Safety`（覆盖型）`= |Sel∩Affected|/|Affected|`；`SafetyEmp`（非循环）`= |Sel∩A_obs|/|A_obs|`；`Precision = |Sel∩Affected|/|Sel|`；`TargetedSetUsability`；`NetSaving`；RQ2 语义有效性以**自动指标**为主——变异杀伤率（mutation kill）与版本差分敏感性（V_new 过/V_old 失败），人工盲评 Cohen's κ 用于**中等规模样本的一致性验证**。
 
-### 4.9 真实数据接入
+### 4.8 真实数据接入
 
 受控主体给出零依赖、可复现的主结果；真实外部效度由四组真实数据补齐：
 
@@ -486,7 +450,7 @@ DiffE2E 原型由五部分组成：
 **关键发现**：
 
 1. **Reduction 0.625 → 0.8889（+0.264）**：四层归因把选择从"文件粒度"细化到"函数/变量/路由粒度"。5 个"加路由"过渡（c03/c12/c13/c19/c23）从全选 6 降到选 0——加一条新路由本就不影响任何现有测试。
-2. **SafetyEmp=1.0、0 漏选（在可观测断裂过渡上）**：非循环结果差异 oracle 下，函数级归因没有漏掉任何真正受影响的测试。需限定：24 个过渡中只有 4 个 `A_obs ≠ ∅`，其余过渡的"0 漏选"在经验上不可观测，不能外推为任意构造下的召回证明。配合 §3.4 H2′ 的保守回退与逐文件审计（附录 A.1；3 个零实体文件均为纯注释、回退 0 次），本文把结论限定为"可观测样本上的经验召回"。
+2. **SafetyEmp=1.0、0 漏选（在可观测断裂过渡上）**：非循环结果差异 oracle 下，函数级归因没有漏掉任何真正受影响的测试。需限定：24 个过渡中只有 4 个 `A_obs ≠ ∅`，其余过渡的"0 漏选"在经验上不可观测，不能外推为任意构造下的召回证明。配合 §3.4 H2′ 的保守回退与逐文件审计，本文把结论限定为"可观测样本上的经验召回"。
 3. **覆盖 oracle 的 Safety 降到 0.5833 是自证循环，不是缺陷**：覆盖 oracle 把"覆盖了变更文件"当作"受影响"，于是把 5 个加路由过渡判为"6 个测试受影响"；graph 正确地选了 0 个，被覆盖 oracle 判成"漏"。这恰恰印证 §3.4——召回必须用非循环 oracle 衡量，覆盖 oracle 与选择器同源、会自证。
 4. **Precision**：`Precision_cov=1.0` 属口径内结果（覆盖定义的自证），`Precision_emp=1.0` 但仅在 4 个单测试断裂过渡上可测、判别力有限；因此本文不主张"每条选中测试都真正受影响"，只主张**在非循环 oracle 可验证的样本上 0 漏选**。Reduction 是副产品，RQ1 的核心价值是"条件可证明不漏 + 高召回"。
 
@@ -505,13 +469,13 @@ DiffE2E 原型由五部分组成：
 | random_k | 0.625 | 0.396 | 0.396 |
 | static_heuristic | 0.875 | 0.667 | 1.0 |
 
-来源：实验产物（附录 A.1）。表中 Precision 均为覆盖口径（`Precision_cov`），其分母由覆盖定义、与选择器同源，不能当作"零误选"的证据（§5.1.1 脚注）。该消融的主张是**与最强覆盖基线 `coverage_only` 持平**，而非优于它。在本文实验设置与表 5-1a 所比较的 5 个方法范围内：`dual` 与 `coverage_only` 的选中集合完全相同（Safety=1.0、Reduction=0.625、Precision_cov=1.0）；该等价在逐例层面成立——受控主体 24 个过渡、tldraw 12 个过渡、actual-budget 9 个过渡、mermaid-live-editor 5 个过渡（合计 50）上，dual 与 `coverage_only` 的选中集合逐例相同、三指标逐项相同，不同但有正收益的个例为 0（逐例核查数据见附录 A.1）。等价由构造决定：`dual = new Set([...coverage_only, ...uidiff_only])`（实现见附录 A.1），覆盖臂是 dual 的子集，`|dual|` 不增则集合必然相等。相对其他基线的真实优势为：`retest_all` 虽 Safety=1.0 但为全选（Reduction=0）；`random_k` 与 dual 同规模（Reduction=0.625）但 Safety 仅 0.396（漏选）；`static_heuristic` 的 Reduction 更高（0.875）但 Safety 仅 0.667（Precision_cov=1.0），在共享 util/router 变更上漏选；`uidiff_only` Precision_cov=1.0 但 Safety 仅 0.083。因此该消融可主张的是：文件级 dual 与最强覆盖基线持平，并优于全量重跑与其他四个基线；不作"唯一""兼顾"或超出该设置与这 5 个方法的外推。
+来源：实验产物。表中 Precision 均为覆盖口径（`Precision_cov`），其分母由覆盖定义、与选择器同源，不能当作"零误选"的证据（§5.1.1 脚注）。该消融的主张是**与最强覆盖基线 `coverage_only` 持平**，而非优于它。在本文实验设置与表 5-1a 所比较的 5 个方法范围内：`dual` 与 `coverage_only` 的选中集合完全相同（Safety=1.0、Reduction=0.625、Precision_cov=1.0）；该等价在逐例层面成立——受控主体 24 个过渡、tldraw 12 个过渡、actual-budget 9 个过渡、mermaid-live-editor 5 个过渡（合计 50）上，dual 与 `coverage_only` 的选中集合逐例相同、三指标逐项相同，不同但有正收益的个例为 0。等价由构造决定：`dual = new Set([...coverage_only, ...uidiff_only])`，覆盖臂是 dual 的子集，`|dual|` 不增则集合必然相等。相对其他基线的真实优势为：`retest_all` 虽 Safety=1.0 但为全选（Reduction=0）；`random_k` 与 dual 同规模（Reduction=0.625）但 Safety 仅 0.396（漏选）；`static_heuristic` 的 Reduction 更高（0.875）但 Safety 仅 0.667（Precision_cov=1.0），在共享 util/router 变更上漏选；`uidiff_only` Precision_cov=1.0 但 Safety 仅 0.083。因此该消融可主张的是：文件级 dual 与最强覆盖基线持平，并优于全量重跑与其他四个基线；不作"唯一""兼顾"或超出该设置与这 5 个方法的外推。
 
 ![图 5-1　受控主体 RQ1 六种选择方法的 Safety–Reduction 对比](diffe2e/experiments/out/figs/rq1_methods_scatter.svg)
 
 ![图 5-2　五十个过渡上 dual 与 coverage_only 的逐例选中集合等价](diffe2e/experiments/out/figs/rq1_equiv50.svg)
 
-**统计检验**（实验产物见附录 A.1）：ours bootstrap 95% CI——Reduction 0.625 (0.493–0.75)、Safety 1 (1–1)、Precision 1 (1–1)。
+**统计检验**：ours bootstrap 95% CI——Reduction 0.625 (0.493–0.75)、Safety 1 (1–1)、Precision 1 (1–1)。
 
 **表 5-2　ours 与基线的统计检验**
 
@@ -524,9 +488,9 @@ DiffE2E 原型由五部分组成：
 
 **信号消融**：覆盖映射是安全主干（coverage_only/dual 在 24/24 过渡上安全）；UI 信号仅在 2/24 个过渡触发选择（受控主体 c08、c20 各命中 1 条，均为 locator 改名类），单用 Safety 仅 0.083（漏选逻辑/路由/断言）。`uidiff_only` 只作为并集中保证召回的那一半（`dual = coverage_only ∪ uidiff_only`），在本数据集上未产生边际增益：它在 50 个过渡上命中的用例（受控 c08/c20 各 1 条、actual_desktop 第 9 个过渡 32 条）全部已被覆盖臂包含，dual 计数始终等于 coverage 计数。其触发条件很窄——变更文件未被任何用例覆盖（覆盖盲区），且测试代码以引号字面量锚定了变更的 UI 字符串；两者不同时成立时 uidiff 为 0。可核对的是 tldraw 的 3 个 `affected=0` 过渡（第 2、4、9 条）：这 3 条在插桩范围内的改动只有测试文件（`packages/tldraw/src/test/*.test.ts(x)`），其中两条的源码改动落在插桩范围之外（`packages/editor`），既无可覆盖的执行路径、也无可锚定的 UI 字面量，uidiff 同样为 0。另有 i18n 迁移过渡（tldraw 第 12 条）给出字面量锚定的边界：文本被 `msg('…')` / `${…}` 模板化后只有 `Learn more` 这类完整字面量能被抽取，模板表达式本身无法作为锚值。UI 信号的可测量增益只出现在覆盖粒度过粗的单组件应用——见第 5.5 节 C1 动态实测（uidiff Precision 1.0 vs 纯覆盖 0.333），那是**精度证据，不是本 RQ1 的缩减增益**。
 
-**召回保证（非循环 oracle）**：结果差异 oracle 下，有 observed-affected 的过渡 4 个，`SafetyEmp(ours)=1.0`、`SafetyEmp(coverage_only)=1.0`、0 漏选（漏选清单为空）。变异压力测试：4 文件 mean SafetyEmp=1.0、all_safe=true、0 漏选，且 `home.js` 变异产生非空有效样本并被覆盖臂命中（实验产物见附录 A.1）。
+**召回保证（非循环 oracle）**：结果差异 oracle 下，有 observed-affected 的过渡 4 个，`SafetyEmp(ours)=1.0`、`SafetyEmp(coverage_only)=1.0`、0 漏选（漏选清单为空）。变异压力测试：4 文件 mean SafetyEmp=1.0、all_safe=true、0 漏选，且 `home.js` 变异产生非空有效样本并被覆盖臂命中。
 
-**副作用 live 证据**（实验产物见附录 A.1）：当 `Δ={src/dashboard.js}` 时，生产者 A 写共享后端状态、消费者 B 读该状态并断言计数为 1。
+**副作用 live 证据**：当 `Δ={src/dashboard.js}` 时，生产者 A 写共享后端状态、消费者 B 读该状态并断言计数为 1。
 
 **表 5-3　共享状态副作用下 naive 覆盖选择与状态闭包的保真度对比**
 
@@ -551,9 +515,9 @@ DiffE2E 原型由五部分组成：
 | mermaid-live-editor | SvelteKit + Vite dev | 5 | coverage_only / dual | 0.0 | **1.0** | **1.0** |
 | | | | uidiff_only | 1.0 | 0.0 | **1.0** |
 
-**函数级归因在真实项目上的逐过渡回放（n=9）**：另一轮实验在每个过渡上重跑函数级 CDP 覆盖（V_old 与 V_new 各一次全量套件）并执行四层归因，结果如右列：coverage_only 的 Reduction 为 **0.111**（34 条用例几乎全选），graph-selection 为 **0.742**——与受控主体 0.625→0.889 同一方向。`Safety` 在覆盖 oracle 口径下由 1.0 降到 **0.369**，但这是**同源自证**的结果（与 §5.1.1 相同）：9 个过渡中 2 个 graph 选 0 条而覆盖选 34 条，逐条核查确认**graph 正确**——改动分别是 `HistoricalAutomationReadOnly` 的一句文案与 `SelectLinkedAccountsModal` 的一个 prop 默认值，两个组件都**从未被 e2e 渲染**；文件级之所以"覆盖"，是 Vite 在应用启动时 import 并执行了模块级代码（**import-即-覆盖的假阳性**），两过渡的 `A_obs` 均为空。非循环 oracle 的判别力仍然有限：9 个过渡中仅 1 个产生结果差异，该过渡上两法 `SafetyEmp` 均为 1.0。复现命令见附录 A.2。
+**函数级归因在真实项目上的逐过渡回放（n=9）**：另一轮实验在每个过渡上重跑函数级 CDP 覆盖（V_old 与 V_new 各一次全量套件）并执行四层归因，结果如右列：coverage_only 的 Reduction 为 **0.111**（34 条用例几乎全选），graph-selection 为 **0.742**——与受控主体 0.625→0.889 同一方向。`Safety` 在覆盖 oracle 口径下由 1.0 降到 **0.369**，但这是**同源自证**的结果（与 §5.1.1 相同）：9 个过渡中 2 个 graph 选 0 条而覆盖选 34 条，逐条核查确认**graph 正确**——改动分别是 `HistoricalAutomationReadOnly` 的一句文案与 `SelectLinkedAccountsModal` 的一个 prop 默认值，两个组件都**从未被 e2e 渲染**；文件级之所以"覆盖"，是 Vite 在应用启动时 import 并执行了模块级代码（**import-即-覆盖的假阳性**），两过渡的 `A_obs` 均为空。非循环 oracle 的判别力仍然有限：9 个过渡中仅 1 个产生结果差异，该过渡上两法 `SafetyEmp` 均为 1.0。
 
-跨项目合计 n=14：dual 在两项目上均 **Safety=1.0、Precision_cov=1.0**（覆盖口径；bootstrap 95% CI 均为 [1,1]；非循环 `A_obs` 在两项目上均极小，精度不可测）；coverage_only 与 dual 逐过渡选中集合相同（属上文 50 个过渡逐例等价的一部分，Wilcoxon dual vs coverage_only 三指标 p=1）。来源：实验产物（附录 A.1）。
+跨项目合计 n=14：dual 在两项目上均 **Safety=1.0、Precision_cov=1.0**（覆盖口径；bootstrap 95% CI 均为 [1,1]；非循环 `A_obs` 在两项目上均极小，精度不可测）；coverage_only 与 dual 逐过渡选中集合相同（属上文 50 个过渡逐例等价的一部分，Wilcoxon dual vs coverage_only 三指标 p=1）。来源：实验产物。
 
 ![图 5-3　真实项目逐过渡的 Reduction 与 Safety 对比](diffe2e/experiments/out/figs/rq1_real_transitions.svg)
 
@@ -562,13 +526,13 @@ DiffE2E 原型由五部分组成：
 - **覆盖选择的缩减取决于"覆盖耦合度"**：actual 的多数过渡改动核心/共享文件，6 个 spec 的 34 个用例几乎全部触及→Reduction 仅 0.111；mermaid 为单页编辑器，核心组件被几乎每个用例加载→Reduction≈0。这是覆盖型 RTS 在强耦合应用上的固有局限，而非本方法特有；Safety 始终为 1.0。
 - **UI 信号臂是稀疏触发的召回兜底，不是缩减增益来源**：前向开发中 testId/可见文本大多稳定（新功能多为 ADD，不触发 REMOVE/MODIFY），故 uidiff 自然较少选中。actual 9 个过渡中仅 commit `19cea1a`（"schedule 金额改用 ± 符号"，改动 testId `date`）触发，经页面对象导入闭包映射到 32 个用例，**uidiff_only Precision_cov=1.0**（覆盖口径，选中皆受影响）；但这 32 条全部已在覆盖臂内，dual 仍为 34 条，最终选中集合未变。§5.5 C1 在单组件应用上给出 uidiff 把精度从覆盖级 0.333 提升到 1.0 的动态证据，那是**精度**而非缩减，且发生在覆盖粒度过粗的场景；在本 RQ1 的 50 个过渡上，UI 信号未带来任何集合变化。
 
-> 工程化要点（使 uidiff 能在真实工程激活，见 §3.3）：抽取器纳入携带定位锚点属性的设计系统组件（`<Button>/<TapField>` 等，非仅原生标签）；信号→测试匹配要求引号字面量（消除 `date`→`update` 误匹配）并对 spec 做本地导入闭包展开（覆盖 Page Object 间接层）。离线扫描器（附录 A.1）可在不安装、不跑测试的前提下定位可激活窗口。
+> 工程化要点（使 uidiff 能在真实工程激活，见 §3.3）：抽取器纳入携带定位锚点属性的设计系统组件（`<Button>/<TapField>` 等，非仅原生标签）；信号→测试匹配要求引号字面量（消除 `date`→`update` 误匹配）并对 spec 做本地导入闭包展开（覆盖 Page Object 间接层）。离线扫描器可在不安装、不跑测试的前提下定位可激活窗口。
 
 ### 5.2 RQ2：生成——diff 约束的相关性
 
 **本节结论（先行）**：本节回答 RQ2——diff 约束是否让生成更相关。受控主体 n=3 主实验与 n=10 扩样上，diff 臂自动语义有效率均为 1.0，nodiff 为 0/0.2；但该指标是可执行、变更相关、版本敏感与变异杀伤的自动代理，30 条真实样本人工盲评为 0/30。因此本节只主张“diff 约束提升可执行性与变更敏感性”，不主张人工语义有效性。以下先给度量与主表，再给扩样、人工校准与缺口样本复核。
 
-**缺口检测（graph）**：生成的目标缺口由 §3.2 的 test-code graph 提供——`detectGaps`（实现见附录 A.1）反向找"无 `executes`/`navigates` 入边"的函数/路由，替代文件级 `coverageGap`（"整个文件零覆盖"）。受控主体上，这能抓出文件级漏掉的**未使用函数**缺口（`util.js::discount/taxCents`——util.js 被 cart/orders 覆盖，故不算"零覆盖文件"，文件级方法漏掉），并给每个缺口提供 route/component 上下文供生成 prompt 使用（见附录 A.1）。
+**缺口检测（graph）**：生成的目标缺口由 §3.2 的 test-code graph 提供——`detectGaps`反向找"无 `executes`/`navigates` 入边"的函数/路由，替代文件级 `coverageGap`（"整个文件零覆盖"）。受控主体上，这能抓出文件级漏掉的**未使用函数**缺口（`util.js::discount/taxCents`——util.js 被 cart/orders 覆盖，故不算"零覆盖文件"，文件级方法漏掉），并给每个缺口提供 route/component 上下文供生成 prompt 使用。
 
 **语义有效性度量（方法）**：人工双标注成本高且带主观性，本文以**两个客观自动指标**作为语义有效性的主度量；人工 Cohen's κ 不用于替代自动评测，而用于对自动判据做**中等规模人工盲评一致性验证**：
 
@@ -583,7 +547,7 @@ DiffE2E 原型由五部分组成：
 | diff（约束）| 3 | **1.0** | **1.0** | **0.6667** | **1.0** | **1.0** |
 | nodiff（基线）| 3 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
 
-来源：实验产物（附录 A.1）。为避免 LLM 输出格式影响执行，生成端对 Markdown 代码围栏做清洗，并统一将 `@playwright/test` 导入改写为项目覆盖采集 fixture `./fixtures`；真实 provider 请求失败或返回空 completion 时直接报错，禁止静默 fallback。结果显示，diff 约束臂在 3 个新增缺口上全部可执行、全部触达变更文件、全部对版本差异敏感，且均杀掉至少 1 个注入变异；无 diff 基线 0/3 可执行，且 0/3 触达变更文件。
+来源：实验产物。为避免 LLM 输出格式影响执行，生成端对 Markdown 代码围栏做清洗，并统一将 `@playwright/test` 导入改写为项目覆盖采集 fixture `./fixtures`；真实 provider 请求失败或返回空 completion 时直接报错，禁止静默 fallback。结果显示，diff 约束臂在 3 个新增缺口上全部可执行、全部触达变更文件、全部对版本差异敏感，且均杀掉至少 1 个注入变异；无 diff 基线 0/3 可执行，且 0/3 触达变更文件。
 
 **表 5-5b　RQ2 扩样补充（b）：v2 算子重跑，n=8（x01–x05 + 主实验 c03/c13/c19，同一批 16 条用例原文）**
 
@@ -599,27 +563,23 @@ DiffE2E 原型由五部分组成：
 | diff（约束，v2）| 10 | **1.0** | **1.0** | **0.8438** | **1.0** | **1.0** |
 | nodiff（基线，v2）| 10 | 0.2 | 0.0 | 0.0 | 0.0 | 0.0 |
 
-**三套口径不可比（算子版本与缺口集合不同）：n=3（表 5-5）为主表；5-5b/5-5c 只用于隔离算子实现改动与扩大样本的影响、不作优劣比较，三表数值不得合并、求和或据上升趋势得出"主结果被取代"的结论。** 具体而言：表 5-5 为受控主历史 c03/c13/c19（n=3，冻结不动）；5-5b 为同一批用例换用 v2 算子后的 8 缺口结果（用于隔离算子实现改动的影响）；5-5c 为新增 y01–y05 后与 x01–x05 合并的 10 缺口结果（新增缺口在运行前已按预注册清单登记，清单见附录 A.1）。三表脚注口径相同（可执行 ∧ change-relevant ∧ 版本敏感 ∧ 杀伤≥1）。**需明确披露：change-relevant 条件是在三张表的结果全部落盘之后补入的判据定义，不改变任何已落盘格值**——diff 臂 3/3、8/8、10/10 的用例覆盖集合均包含对应缺口变更文件，nodiff 臂触达率为 0，与补入前的格值完全一致，故三表数值无需重算；补入只把口径固化下来，供后续复跑与审计使用。5-5c 的 diff 臂变异杀伤均值提升到 0.8438，仍有个别未杀伤点（如 y05 的周期 label/role 未被用例使用），属用例信号覆盖问题而非算子失效。来源：附录 A.1、附录 A.1。为了保证增量可比，5-5b/5-5c 均未重新调用 LLM，5-5b 复用阶段三 16 条用例原文；5-5c 的 y01–y05 为真实 DeepSeek 调用生成（未固定 temperature，spec 存在重跑波动，数值对应落盘文本）。三套口径的指标对比见图 5-4，逐缺口与算子类别的杀伤分布见图 5-5。
+**三套口径不可比（算子版本与缺口集合不同）：n=3（表 5-5）为主表；5-5b/5-5c 只用于隔离算子实现改动与扩大样本的影响、不作优劣比较，三表数值不得合并、求和或据上升趋势得出"主结果被取代"的结论。** 具体而言：表 5-5 为受控主历史 c03/c13/c19（n=3，冻结不动）；5-5b 为同一批用例换用 v2 算子后的 8 缺口结果（用于隔离算子实现改动的影响）；5-5c 为新增 y01–y05 后与 x01–x05 合并的 10 缺口结果。三表脚注口径相同（可执行 ∧ change-relevant ∧ 版本敏感 ∧ 杀伤≥1）。**需明确披露：change-relevant 条件是在三张表的结果全部落盘之后补入的判据定义，不改变任何已落盘格值**——diff 臂 3/3、8/8、10/10 的用例覆盖集合均包含对应缺口变更文件，nodiff 臂触达率为 0，与补入前的格值完全一致，故三表数值无需重算；补入只把口径固化下来，供后续复跑与审计使用。5-5c 的 diff 臂变异杀伤均值提升到 0.8438，仍有个别未杀伤点（如 y05 的周期 label/role 未被用例使用），属用例信号覆盖问题而非算子失效。为了保证增量可比，5-5b/5-5c 均未重新调用 LLM，5-5b 复用阶段三 16 条用例原文；5-5c 的 y01–y05 为真实 DeepSeek 调用生成（未固定 temperature，spec 存在重跑波动，数值对应落盘文本）。三套口径的指标对比见图 5-4，逐缺口与算子类别的杀伤分布见图 5-5。
 
 ![图 5-4　RQ2 三套口径下 diff 与 nodiff 的自动语义指标（不合并）](diffe2e/experiments/out/figs/rq2_three_scopes.svg)
 
 ![图 5-5　RQ2 n=10（表 5-5c 口径）逐缺口与算子类别的变异杀伤矩阵](diffe2e/experiments/out/figs/rq2_gap_operator_matrix.svg)
 
-需要强调，自动语义有效率是一个**操作化代理**，不是语义有效性的金标准：可执行率可能受环境与时序影响；版本敏感可能由与变更无关的加载差异造成；变异杀伤也只覆盖有限的注入算子。因此，本文用 30 条真实项目样本的人工盲评对自动判据做**构念效度校准**，而不是重复执行检查——盲评回答“自动判据和人的语义判断是否一致、在哪些类型上分歧”，κ 反映协议 B 预标注与人工盲评的一致性，不是人际 κ。数据复核：c03/nodiff 一格已按冻结环境更正，其余五个受控执行格逐格复现；详见证物与复现记录（附录 A.3）。[^c03]
+需要强调，自动语义有效率是一个**操作化代理**，不是语义有效性的金标准：可执行率可能受环境与时序影响；版本敏感可能由与变更无关的加载差异造成；变异杀伤也只覆盖有限的注入算子。因此，本文用 30 条真实项目样本的人工盲评对自动判据做**构念效度校准**，而不是重复执行检查——盲评回答“自动判据和人的语义判断是否一致、在哪些类型上分歧”，κ 反映协议 B 预标注与人工盲评的一致性，不是人际 κ。
 
 **缺口样本的有效性复核（重要）**：事后用 test-code graph 的缺口检测复核上述 30 条样本，发现其中 **12/14 个"缺口"文件其实已被既有测试覆盖**（actual-budget 的 62 条 E2E 覆盖了 24 个变更 app 文件中的 20 个），即这些样本生成的是"为新 UI 写测试"，而该 UI 本就有测试——**生成器在回答一个非缺口问题**。按"文件确实无测试覆盖"重新筛选后，actual-budget 的 9 个过渡只剩 **4 个**真实缺口文件，其中 1 个具备可生成的 UI 新增信号。因此上述 0/30 应读作**样本构造效度**问题（缺口未被验证），而不仅是生成能力问题；这也是后续把 `detectGaps` 接入生成流程（RQ2 缺口检测改为函数/路由级）的直接动因。针对上述两项缺陷，另做一轮**生成 prompt 硬化**（在真实项目 13 个上下文上对比）：要求"给定 testId 必须用 `page.getByTestId(...)`、禁止 `page.locator('裸名')`、禁止对 body 做空可见性断言、优先 `getByRole`/`getByText`"。结果：使用真实角色/文本定位器的样本由 6/14 升至 **9/13**，裸名 `locator()` 由 11/14 降至 **6/13**，body 空断言由 4/14 降至 **3/13**——**方向正确但未根除**，说明 prompt 只能缓解"写法"问题，不能解决"缺口是否可测"。在该唯一可生成的真实缺口上另试了**有界执行反馈**（生成→运行→回传 Playwright 报错→重写，至多 3 轮）：首轮与第 3 轮均未通过（`pass@1=false`、`pass@3=false`）——该缺口是 CodeMirror 语言配置文件，不构成可导航的 UI 页面，说明"真实缺口"未必"可测"，单点样本仅作机制验证、不作统计结论。
 
-为验证自动语义判据与人工判断的方向是否一致，本文从两个真实项目（actual-budget、mermaid-live-editor）中构建 30 条人工复核样本（标注样本与解盲键见附录 A.1），diff/nodiff 各 15 条。该 30 条的协议 B 正式列（三次重复多数票）为 **diff 臂 2/15、nodiff 臂 0/15**（y 为 `rq2_023`、`rq2_029`，均在 diff 臂），绝对水平远低于自动指标。该 30 条的三次重复中 29 条标签完全一致、1 条为 2/3（`rq2_023`）、无 1/3。作者盲评已完成并按 §5.6 合并：**人工第二列 30/30 均判 n**；两列不一致仅 2 条（`rq2_023`、`rq2_029`），经独立第三人先盲后明仲裁后 `final` 均为 n，即**仲裁后人工语义有效率为 0/30**（diff 0/15、nodiff 0/15）。一致性为 **Po=0.9333、Pe=0.9333、κ=0、Gwet's AC1=0.929**：κ=0 系人工列为常量导致的退化（患病率悖论），AC1=0.929 则给出偏斜分布下有区分度的一致度（§5.6），与 93.3% 的原始一致率并存，须与 2×2 混淆矩阵（y→n 2 条、n→n 28 条）同报。据此，自动判据与人工判据的关系应读作：自动语义有效率 1.0 只证明生成测试可执行、版本敏感且能杀死注入变异，**不证明**其通过人工严格四问（有真实步骤、真实断言、步骤落在变更交互上、断言验证变更效果）的语义有效性；协议 B 预标注（2/30）与人工盲评（0/30）都只能作为**外部效度限定**；正文据此将自动指标与人工判断分开报告。
-
-针对表 5-5c 的扩样 diff 臂，另生成了**独立的人工盲评包**（附录 A.1）：case_id 使用独立命名空间 `nb001`–`nb005`，与主实验包的编号和哈希清单互不复用；包内附一页标注说明，沿用协议 B（第一列为三次多数票；本包只收第二标注列 `annotator2_yn`，不一致交第三人仲裁填 `final`）。遮蔽与泄漏复核已通过（泄漏复核记录见附录 A.1，PASS）：包内只保留变更文件、路由、源码 diff 与生成 spec，不含主实验或任何批次的具体数值、不含分布统计，也不引用解盲键；解盲键存放在包外（见附录 A.1）。该包与主实验盲评包是两份独立交付物，不合并统计；定稿中该包仅作**自动判据的独立归档材料**，不纳入人工一致性统计。
-
-[^c03]: c03/nodiff 属**记录性异常**：原始记录与冻结用例的实际执行不符，修正只涉及该单格，其余五个受控执行格逐格复现。详见证物与复现记录（附录 A.3）。
+为验证自动语义判据与人工判断的方向是否一致，本文从两个真实项目（actual-budget、mermaid-live-editor）中构建 30 条人工复核样本，diff/nodiff 各 15 条。该 30 条的协议 B 正式列（三次重复多数票）为 **diff 臂 2/15、nodiff 臂 0/15**（y 为 `rq2_023`、`rq2_029`，均在 diff 臂），绝对水平远低于自动指标。该 30 条的三次重复中 29 条标签完全一致、1 条为 2/3（`rq2_023`）、无 1/3。作者盲评已完成并按 §5.6 合并：**人工第二列 30/30 均判 n**；两列不一致仅 2 条（`rq2_023`、`rq2_029`），经独立第三人先盲后明仲裁后 `final` 均为 n，即**仲裁后人工语义有效率为 0/30**（diff 0/15、nodiff 0/15）。一致性为 **Po=0.9333、Pe=0.9333、κ=0、Gwet's AC1=0.929**：κ=0 系人工列为常量导致的退化（患病率悖论），AC1=0.929 则给出偏斜分布下有区分度的一致度（§5.6），与 93.3% 的原始一致率并存，须与 2×2 混淆矩阵（y→n 2 条、n→n 28 条）同报。据此，自动判据与人工判据的关系应读作：自动语义有效率 1.0 只证明生成测试可执行、版本敏感且能杀死注入变异，**不证明**其通过人工严格四问（有真实步骤、真实断言、步骤落在变更交互上、断言验证变更效果）的语义有效性；协议 B 预标注（2/30）与人工盲评（0/30）都只能作为**外部效度限定**；正文据此将自动指标与人工判断分开报告。
 
 ### 5.3 RQ3：闭环支撑与修复边界
 
 **本节结论（先行）**：本节回答 RQ3——轻量修复能提供多大支撑、真实修复的边界在哪。受控主体规则/LLM 修复为 3/4 与 4/4；真实 ReproBreak 端到端仅 3.38%/7.25%，而已知信号上界 99.3%——瓶颈是信号还原，不是改写机制。因此修复定位为闭环支撑与边界研究，不作为主贡献；以下先给受控结果，再给 ReproBreak 分层证据与改进试验。
 
-**断点诊断（graph）**：分诊不再用 `sigMap`/`segMap` 两套规则，而用 test-code graph 的 `asserts` 边（§3.2）——解析测试源码的定位器/断言，得到 test → ui 节点边；一个失败测试的 `asserts` 边指向被 diff 改动的 ui 节点，即断点所在，且旧→新语义锚（Semantic UI Diff）就是修复锚。受控主体 4 个断裂过渡全部正确诊断（c08/c20 为定位器断裂、c15/c21 为断言断裂），见附录 A.1。
+**断点诊断（graph）**：分诊不再用 `sigMap`/`segMap` 两套规则，而用 test-code graph 的 `asserts` 边（§3.2）——解析测试源码的定位器/断言，得到 test → ui 节点边；一个失败测试的 `asserts` 边指向被 diff 改动的 ui 节点，即断点所在，且旧→新语义锚（Semantic UI Diff）就是修复锚。受控主体 4 个断裂过渡全部正确诊断（c08/c20 为定位器断裂、c15/c21 为断言断裂），。
 
 **受控主体（n=4，provider=deepseek）**：规则臂修复成功率 0.75（3/4），LLM 臂修复成功率 1.0（4/4）；mean TargetedSetUsability（按规则修复后可进入 targeted set 的保守口径）：before 0.0 → after 0.75。该结果说明轻量修复足以支撑受控闭环，但不外推为真实项目修复能力。
 
@@ -632,16 +592,16 @@ DiffE2E 原型由五部分组成：
 | c20 | locator_break | search.spec.ts | STRUCTURAL_ONLY | true | true | 0 | 1 |
 | c21 | assertion_break | orders.spec.ts | SUSPECTED_REGRESSION | false | true | 0 | 0 |
 
-来源：实验产物（附录 A.1）。过时三分类正确区分定位失效（STRUCTURAL_ONLY，语义定位重写）与期望变化（EXPECTATION_CHANGE，断言更新）；c21 被保守分为 SUSPECTED_REGRESSION，规则臂不改写，因此不进入 targeted set，LLM 臂可生成通过补丁但需结合人工/业务语义判断是否应采纳。
+来源：实验产物。过时三分类正确区分定位失效（STRUCTURAL_ONLY，语义定位重写）与期望变化（EXPECTATION_CHANGE，断言更新）；c21 被保守分为 SUSPECTED_REGRESSION，规则臂不改写，因此不进入 targeted set，LLM 臂可生成通过补丁但需结合人工/业务语义判断是否应采纳。
 
-**ReproBreak 真实数据（离线 / CSV ground truth）**，来源：实验产物（附录 A.1）：
+**ReproBreak 真实数据（离线 / CSV ground truth）**，来源：实验产物：
 - **E1 数据刻画**：9604 条真实结构性 locator 断裂对，Playwright 4867（50.7%）/ Cypress 4737（49.3%）。
 - **E2 Semantic UI Diff 可达性**：1172/9604 = 12.2% 为 testId/text/role-name/href 语义锚值替换（本方法 UI 信号直接可定位）；其余为 CSS id/class 改名、结构重排、策略切换（需 DOM 拓扑或 LLM）。分框架：Playwright 17.4% vs Cypress 6.9%（Playwright 语义定位天然更可修）。
 - **E3 确定性改写器精确匹配（已知 oracle 信号，上界）**：在可达的 578 条上精确重建开发者修复 574/578 = 99.3%。该指标隔离"改写机制在真实语法上的正确性"，假定语义信号已知。
 
 > 诚实定位：E3 是上界（给定 oracle 信号）；端到端"diff→信号→修复"的信号检测精度需各 commit 源码 + 执行验证。
 
-**RQ3 ReproBreak 端到端（无泄漏，真实逐 commit 源码）**，来源：实验产物（附录 A.1）：
+**RQ3 ReproBreak 端到端（无泄漏，真实逐 commit 源码）**，来源：实验产物：
 
 从 ReproBreak SQLite 导出 **449 条执行验证断裂**（4 个真实开源项目：ghiscoding/angular-slickgrid、tryghost/koenig、nasa/openmct、microsoft/playwright），逐条按其 commit 克隆 AUT、取旧（断裂）测试与应用源码 old/new diff，端到端修复并与 ground-truth `new_locator` 做归一化 exact-match。无泄漏护栏（旧测试须含 `old_locator` 且不含答案）跳过 35 条，进入评估 n=414。
 
@@ -656,7 +616,7 @@ DiffE2E 原型由五部分组成：
 
 > **非确定性说明**：LLM 臂不设 `temperature`，修复率在重跑间有波动——本文重跑得 30/414=7.25%，早期批次为 23/414=5.56%；规则臂确定，恒为 14/414=3.38%。两者量级一致（个位数百分比），结论"真实 locator 修复仍难、远低于已知信号上界"不因波动改变。
 
-**改进试验：候选定位器 + Page Object 闭包 + 双口径**（附录 A.1）。为检验"上下文不足"这一解释是否成立，另做一轮改进：修复 prompt 注入 (i) 从 V_new 应用源码抽取的**候选定位器**（testId/aria/可见文本/id/class，≤60 个）、(ii) 被测 spec 的 **Page Object 导入闭包**（1–2 层本地 import），并要求只输出一行定位器。结果（n=414，同一池）：
+**改进试验：候选定位器 + Page Object 闭包 + 双口径**。为检验"上下文不足"这一解释是否成立，另做一轮改进：修复 prompt 注入 (i) 从 V_new 应用源码抽取的**候选定位器**（testId/aria/可见文本/id/class，≤60 个）、(ii) 被测 spec 的 **Page Object 导入闭包**（1–2 层本地 import），并要求只输出一行定位器。结果（n=414，同一池）：
 
 **表 5-7a　改进试验的 exact-match 对比**
 
@@ -676,7 +636,7 @@ DiffE2E 原型由五部分组成：
 
 即 exact-match 确实误杀了部分正确修复（LLM 臂 26.67%→33.33%，相对 +25%），增益集中在语义锚点为主的项目（koenig 8→14）。**结论**：修复难度的瓶颈不在"上下文不足"，而在 **ReproBreak 池的构成**——只有约 28%（115/414）的断裂具备语义锚点替换空间，其余是 CSS class/XPath 改名与结构重排，需 DOM 拓扑或执行验证才能修。该结果独立复现了 E2 的 12.2% 可达率。
 
-**模型能力对照：pro vs flash（同子集 n=90）**。为检验"批量用 flash 导致修复率偏低"这一替代解释，本文在**同一** distinctive 语义子集（`sem_applicable && !pre_had_equiv`，n=90）上用 `deepseek-v4-pro` 重跑同一 prompt、同一"只输出一行定位器"约束与同一判据（`RB_SUBSET=semantic`、并发 6；产物与配对对照记录见附录 A.1）：
+**模型能力对照：pro vs flash（同子集 n=90）**。为检验"批量用 flash 导致修复率偏低"这一替代解释，本文在**同一** distinctive 语义子集（`sem_applicable && !pre_had_equiv`，n=90）上用 `deepseek-v4-pro` 重跑同一 prompt、同一"只输出一行定位器"约束与同一判据（同一 prompt、同一判据）：
 
 **表 5-7c　pro vs flash 同子集对照（n=90）**
 
@@ -689,7 +649,7 @@ DiffE2E 原型由五部分组成：
 
 ![图 5-6　RQ3 从 9604 条断裂到端到端修复率的证据阶梯](diffe2e/experiments/out/figs/rq3_evidence_ladder.svg)
 
-**分仓构成与可读边界**：上述 414 条池的仓库构成与两臂命中可直接由 附录 A.1 的 `rows[].repo / .rule / .llm` 统计（同一组数字的分项目表见附录 A.1）：ghiscoding/angular-slickgrid 245 条（59.2%）、tryghost/koenig 78 条（18.8%）、nasa/openmct 46 条（11.1%）、microsoft/playwright 45 条（10.9%）；对应规则臂命中 0/7/6/1，LLM 臂命中 4/3/7/16。LLM 臂 30 条命中中有 16 条（53.3%）来自 microsoft/playwright（16/45=35.6%），而池量最大的 ghiscoding/angular-slickgrid 两臂合计仅 4/245=1.63%（规则 0、LLM 4）。因此总体 7.25% 是四个仓库按池量加权后的混合值：增益主要来自池量最小的一个仓（45 条，占池 10.9%），在占池 59.2% 的最大仓上接近为零。该总体百分比不宜读作各仓的普适水平；本文只陈述落盘数据支持的构成事实，不对"方法在某类仓库更有效"作归因判断。
+**分仓构成与可读边界**：上述 414 条池的仓库构成与两臂命中如下：ghiscoding/angular-slickgrid 245 条（59.2%）、tryghost/koenig 78 条（18.8%）、nasa/openmct 46 条（11.1%）、microsoft/playwright 45 条（10.9%）；对应规则臂命中 0/7/6/1，LLM 臂命中 4/3/7/16。LLM 臂 30 条命中中有 16 条（53.3%）来自 microsoft/playwright（16/45=35.6%），而池量最大的 ghiscoding/angular-slickgrid 两臂合计仅 4/245=1.63%（规则 0、LLM 4）。因此总体 7.25% 是四个仓库按池量加权后的混合值：增益主要来自池量最小的一个仓（45 条，占池 10.9%），在占池 59.2% 的最大仓上接近为零。该总体百分比不宜读作各仓的普适水平；本文只陈述落盘数据支持的构成事实，不对"方法在某类仓库更有效"作归因判断。
 
 ![图 5-7　四个真实项目的池量、等额抽样与少数类命中](diffe2e/experiments/out/figs/rq3_per_repo_minority.svg)
 
@@ -704,7 +664,7 @@ DiffE2E 原型由五部分组成：
 | SUSPECTED_REGRESSION | 0 | 无法排除新版本真实回归，保守归类 |
 | 调用失败（未计入） | 0 | 无调用失败 |
 
-该 40 条按仓库等额抽取，抽样比 4.1%–22.2%，不能读作 414 条池的仓库比例或三类过时的先验；完整协议、`rb033` 成因、混淆矩阵与扩展批（40 条，SO=38/SR=2）见附录 A.3。
+该 40 条按仓库等额抽取，抽样比 4.1%–22.2%，不能读作 414 条池的仓库比例或三类过时的先验；独立扩展批（40 条，真实分诊 SO=38、SR=2，人工列 SO=39、EC=1，Gwet's AC1=0.922）的分布与主批一致，验证了该类基准以结构性过时为主的稳定性。
 
 ![图 5-8　RQ3 40 条过时类型的协议 B 分布（40/0/0）](diffe2e/experiments/out/figs/rq3_protocolb_distribution.svg)
 
@@ -722,11 +682,11 @@ DiffE2E 原型由五部分组成：
 | 改共享常量 | value-reference | 1 | **83.0%** |
 | 改共享文件 | file-level | 62 | **−5.4%**（T_select 是纯税，比 retest_all 还差） |
 
-**口径说明（重要）**：上表三行 NetSaving 是**成本模型测算值**，不是每臂独立重复 3 次的分布统计：`T_run(Sel)` 对 0 选中取 0s、对 1 选中取实测单测 19.5s、对 62 选中取实测全量 168s，再与实测 `T_select≈9.1s` 一起代入 `NetSaving = 1 − (T_select + T_run(Sel))/T_full`。逐臂重复 3 次并报告 median/IQR 的实测是表 5-9；两者口径不同，不能混用。测算的输入、公式与逐行结果落盘在 附录 A.1（`basis` 字段明确标注为 analytical values，非重复实测）。
+**口径说明（重要）**：上表三行 NetSaving 是**成本模型测算值**，不是每臂独立重复 3 次的分布统计：`T_run(Sel)` 对 0 选中取 0s、对 1 选中取实测单测 19.5s、对 62 选中取实测全量 168s，再与实测 `T_select≈9.1s` 一起代入 `NetSaving = 1 − (T_select + T_run(Sel))/T_full`。逐臂重复 3 次并报告 median/IQR 的实测是表 5-9；两者口径不同，不能混用。测算的输入、公式与逐行结果均按上述口径计算（`basis` 字段明确标注为 analytical values，非重复实测）。
 
-**关于 `T_select≈9.1s` 的口径**：该值来自 tree-sitter 对 1968 个文件的全量静态建图 + 选择器计算，属**冷启动上界**；在 CI 连续提交场景下，只需重解析 diff 触及的文件（增量更新，与全量逐例一致已验证），该开销可降至亚秒级。本文按上界报告，属保守口径。两个诚实现象：**Reduction ≫ TimeReduction**（value-reference 把用例数减 62→1，但 TimeReduction 只有 88.4%——webServer 启动成本省不掉）；**SelectionTax 是真实税**（T_select 占 T_full 的 5.4%，对小改动是主要开销，但相对文件级"全选 62 还白交税"仍是净赚）。详见附录 A.1。
+**关于 `T_select≈9.1s` 的口径**：该值来自 tree-sitter 对 1968 个文件的全量静态建图 + 选择器计算，属**冷启动上界**；在 CI 连续提交场景下，只需重解析 diff 触及的文件（增量更新，与全量逐例一致已验证），该开销可降至亚秒级。本文按上界报告，属保守口径。两个诚实现象：**Reduction ≫ TimeReduction**（value-reference 把用例数减 62→1，但 TimeReduction 只有 88.4%——webServer 启动成本省不掉）；**SelectionTax 是真实税**（T_select 占 T_full 的 5.4%，对小改动是主要开销，但相对文件级"全选 62 还白交税"仍是净赚）。详。
 
-**RQ4 真实项目 wall-clock + NetSaving**，来源：实验产物（附录 A.1），每臂重复 3 次并报告 median/IQR（表 5-9）。
+**RQ4 真实项目 wall-clock + NetSaving**，来源：实验产物，每臂重复 3 次并报告 median/IQR（表 5-9）。
 
 **表 5-9　RQ4 真实项目成本与净收益（每臂 3 次，median/IQR）**
 
@@ -739,17 +699,17 @@ DiffE2E 原型由五部分组成：
 
 > 读法：`cand_coverage` 说明用例数量减少 66.7% 并不等价于 wall-clock 同比例下降，真实 TimeReduction 为 12.4%，计入 0.12s 选择开销后 NetSaving 为 5.0%，主要受浏览器启动、dev server 与单测时长不均影响；`actual_desktop` 单场景记录的是一个 selected=0 的无影响过渡，说明空选集可避免约 111s 全量执行，但不能代表该项目平均收益。进一步对**文件级 dual 基线**按 RQ1 的 9 个 actual_desktop 过渡做 batch-estimated 汇总：1 个 empty、0 个 partial、8 个 full，mean NetSaving 为 11.1%，median NetSaving 为 0，break-even rate 为 11.1%。逐条分布见图 5-9（a）：8 个全选集过渡的 NetSaving 均为 0，均值完全由 1 个空选集过渡贡献，中位数为 0。这说明真实平均收益受 full-selection 过渡比例限制，论文中应同时报告单场景收益与多过渡分布。
 
-**LLM token/$ 非时间成本**，来源：实验产物（附录 A.1）：主链路真实 LLM 实验共 424 次调用（RQ2 6 次、RQ3 受控 4 次、ReproBreak 414 次），估算约 757.8k input tokens 与 19.1k output tokens；按 DeepSeek 官方 `deepseek-v4-flash` cache-miss 输入 $0.14/M、输出 $0.28/M 计，成本约 $0.111。该表为估算，因为早期真实运行未持久化 provider usage 字段；后续运行已支持通过 `LLM_USAGE_OUT` 记录 API 返回的精确 usage。按实验拆分见图 5-9（b）。
+**LLM token/$ 非时间成本**，来源：实验产物：主链路真实 LLM 实验共 424 次调用（RQ2 6 次、RQ3 受控 4 次、ReproBreak 414 次），估算约 757.8k input tokens 与 19.1k output tokens；按 DeepSeek 官方 `deepseek-v4-flash` cache-miss 输入 $0.14/M、输出 $0.28/M 计，成本约 $0.111。该表为估算，因为早期真实运行未持久化 provider usage 字段；后续运行已支持记录 API 返回的精确 usage。按实验拆分见图 5-9（b）。
 
-**口径说明（补充实验单列）**：上述 424 次仅覆盖主链路。后续扩展与对照**不并入**该成本表，单独归档：§5.2 扩样 `new10` 20 次（3,768 input / 16,600 output tokens）、`expansion_20261108/gaps` 10 次（1,867 / 8,243）；协议 B 三轮预标注 210 次（`deepseek-v4-flash`，逐次 usage 未持久化）；§5.3 模型对照 90 次（`deepseek-v4-pro`，输入 162,291 / 输出 354,841 tokens，其中 reasoning 353,700，精确用量见附录 A.1）。pro 的价目与 flash 不同，故不按 flash 费率折算进 $0.111；主链路成本表与图 5-9（b）保持原口径。
+**口径说明（补充实验单列）**：上述 424 次仅覆盖主链路。后续扩展与对照**不并入**该成本表：扩展缺口生成 30 次调用（约 5,635 input / 24,843 output tokens）、协议 B 三轮预标注 210 次调用、§5.3 模型对照 90 次调用（`deepseek-v4-pro`，输入 162,291 / 输出 354,841 tokens，其中 reasoning 353,700）。pro 的价目与 flash 不同，故不按 flash 费率折算进 $0.111；主链路成本表与图 5-9（b）保持原口径。
 
 ![图 5-9　RQ4 逐过渡净收益分布与 LLM 非时间成本拆分](diffe2e/experiments/out/figs/rq4_net_saving.svg)
 
 ### 5.5 C1 闭环：Semantic UI Diff 驱动整条链
 
-**静态（真实 JSX）**：在真实 JSX（`App.old→App.new`）上语义差分得 ADD 2 / REMOVE 1 / MODIFY 2，驱动选择（选中 paint/link/turquoise，无关用例正确排除）、生成（对新增 Crimson/Green 合成可执行用例）、修复（locator 重定向 / 断言更新 / locator 加固）。来源：实验产物（附录 A.1）。
+**静态（真实 JSX）**：在真实 JSX（`App.old→App.new`）上语义差分得 ADD 2 / REMOVE 1 / MODIFY 2，驱动选择（选中 paint/link/turquoise，无关用例正确排除）、生成（对新增 Crimson/Green 合成可执行用例）、修复（locator 重定向 / 断言更新 / locator 加固）。来源：实验产物。
 
-**动态（真实 React 工程 cand_coverage）**：变更 Red→Crimson + 新增 Green，实跑 e2e，结果翻转 oracle = `App.test.ts::red`。同一 oracle 下 coverage-only Precision 0.333（选 3/3），**uidiff Precision 1.0**（选 1，Reduction 0.667，Safety 1）；修复后重跑 PASS；新增 Green 按钮生成可执行=true、覆盖=true。来源：实验产物（附录 A.1）。这是 Semantic UI Diff 在单组件应用上把选择精度从覆盖级 0.333 提升到 1.0 的动态证据；它是**精度维度、单组件场景**的证据，不能外推为 RQ1 文件粒度 50 个过渡上的缩减增益（后者 UI 信号未改变选中集合）。
+**动态（真实 React 工程 cand_coverage）**：变更 Red→Crimson + 新增 Green，实跑 e2e，结果翻转 oracle = `App.test.ts::red`。同一 oracle 下 coverage-only Precision 0.333（选 3/3），**uidiff Precision 1.0**（选 1，Reduction 0.667，Safety 1）；修复后重跑 PASS；新增 Green 按钮生成可执行=true、覆盖=true。来源：实验产物。这是 Semantic UI Diff 在单组件应用上把选择精度从覆盖级 0.333 提升到 1.0 的动态证据；它是**精度维度、单组件场景**的证据，不能外推为 RQ1 文件粒度 50 个过渡上的缩减增益（后者 UI 信号未改变选中集合）。
 
 ### 5.6 人工一致性校准
 
@@ -764,7 +724,7 @@ RQ2 n=30：人工列 30/30 判 n，预标注列 y=2、n=28，Po=0.9333、κ=0（
 | RQ2 | actual-budget 28 条 + mermaid-live-editor 2 条 | 30 / 30 | y=2（diff 2/15，nodiff 0/15） | n=30（30/30 判 n） | n=30、Po=0.9333、Pe=0.9333、κ=0（人工列常量退化）、AC1=0.929；混淆 y→n 2、n→n 28；仲裁后 final 全 n |
 | RQ3 | ReproBreak 414 条无泄漏评估池分层抽取 | 40（有效 40） | SO=40、EC=0、SR=0 | SO=40（40/40 判 SO） | 不报 κ（预标注为常量 SO，Pe 退化）；Po=1.0、AC1=1.0（常量列退化，无判别力）、混淆仅 SO/SO=40、逐条分歧为空 |
 
-表 5-10 汇总样本与指标。预标注输出、逐条分歧、早期未采用轮次的记录与合并命令见附录 A.3；`temperature=0` 不保证确定性，故正式列固定取三次多数票。
+表 5-10 汇总样本与指标。由于 `temperature=0` 仍不保证完全确定性，正式预标注列固定取三次重复多数票。
 
 ---
 
@@ -916,51 +876,3 @@ RQ2 n=30：人工列 30/30 判 n，预标注列 y=2、n=28，Po=0.9333、κ=0（
 ## 致谢
 
 衷心感谢导师刘爽老师在选题、研究思路、实验设计与论文写作中的悉心指导。感谢学院各位老师在课程学习、论文开题与预答辩中提出的宝贵意见。感谢同门同学在实验环境、数据核对与讨论中给予的帮助。感谢家人与朋友一直以来的理解和支持。最后，感谢所有参与论文评审与答辩的老师。
-
----
-
-## 附录 A 实验产物与复现说明
-
-### A.1 实验产物索引
-
-为便于复核，表 A-1 给出正文引用的主要实验产物。正文只保留方法名与结论，仓库路径、脚本名与原始文件统一收在本附录。
-
-**表 A-1　实验产物索引**
-
-| 类别 | 主要产物 | 路径 | 用途 |
-|---|---|---|---|
-| 原型内核 | 图建图、选择、UI 差分、生成与修复模块 | `diffe2e/pipeline/src/` | 第 3 章方法的实现；`graph/` 为三层图建图管线 |
-| 实验驱动 | 回放、编排、统计与作图脚本 | `diffe2e/experiments/` | RQ1–RQ4 的逐过渡执行与汇总 |
-| 真实项目适配 | Playwright 项目适配器与 ReproBreak 链路 | `diffe2e/experiments/real/`、`diffe2e/realproj/` | 真实项目覆盖注入、回放与修复实验 |
-| 受控主体 | 受控应用、历史与副作用场景 | `diffe2e/subject/` | 24 个受控过渡与状态闭包实验 |
-| RQ1 数据 | 逐过渡数据集、汇总、统计与审计 | `diffe2e/experiments/out/` | 表 5-1、表 5-1a、表 5-2 与图 5-1～5-3 |
-| RQ1 安全性 | 非循环 oracle 与变异压力测试 | `diffe2e/experiments/out/` | §5.1 的召回与副作用证据 |
-| RQ2 数据 | 主实验、扩样与逐缺口矩阵 | `diffe2e/experiments/out/` | 表 5-5、5-5b、5-5c 与图 5-4、5-5 |
-| RQ3 数据 | 受控修复、ReproBreak 与改进试验 | `diffe2e/experiments/out/`、`diffe2e/realproj/results/` | 表 5-6～5-8 与图 5-6～5-8 |
-| RQ4 数据 | 成本模型、逐臂实测与 LLM 成本 | `diffe2e/experiments/out/real/` | 表 5-9、5-9a 与图 5-9 |
-| 人工校准 | 预标注、作者盲评与三次重复 | `diffe2e/experiments/out/` | 表 5-10 与 §5.6 |
-| 冻结与更正 | c03 更正、哈希清单与冻结记录 | `diffe2e/experiments/out/repro_c03_20261108/` | §5.2 脚注与 §5.7 的审计说明 |
-| 图件 | 正文全部 SVG 图 | `diffe2e/experiments/out/figs/` | 图 2-1、3-1～3-4、5-1～5-9 |
-
-### A.2 复现环境与命令
-
-- **运行时**：Node.js（ESM、`node:test`）、Playwright + Chromium；受控主体固定 `playwright.config.ts` 的 `workers: 1`、`fullyParallel: false`、`timeout: 8000`、`expect.timeout: 2500`。
-- **覆盖采集**：受控主体使用 `tests/fixtures.ts` 的 CDP 夹具；真实项目由 `experiments/real/engine.mjs` 透明改写 spec 导入，注入 `page.coverage` fixture，无需预插桩。
-- **典型命令**：
-  - `node experiments/run_rq1.mjs`：受控主体 RQ1 逐过渡回放；
-  - `node experiments/run_rq4_batch.mjs ... dual`：actual-budget 多过渡成本汇总；
-  - `node experiments/real/run_rq1_real_graph.mjs <adapter.json> 9`：真实项目函数级归因回放。
-- **版本隔离**：历史批次使用 Playwright 1.54.0 + Chromium 1181；新批次使用 1.61 + Chromium 1228。通过 `PLAYWRIGHT_BROWSERS_PATH` 分目录隔离，避免浏览器版本漂移。
-- **完整复现说明**：见 `diffe2e/REPRODUCE.md` 与 `diffe2e/package.json`。
-
-### A.3 标注协议、冻结与更正记录
-
-- **协议 B**：第一列为固定模型（`deepseek-v4-flash`，`temperature=0`，`max_tokens=2000`，`retries=3`）的 LLM 辅助预标注，重复 3 次取多数票；第二列为作者本人在未见第一列条件下的盲评；分歧由第三人先盲后明仲裁。该设计是一致性校准，不是双人独立盲评。
-- **盲评包**：主实验包与 `new10` 扩样包使用独立 case_id 命名空间，附遮蔽说明与泄漏复核记录；解盲键存放在包外，评分脚本不读取。
-- **c03 更正**：RQ2 受控 c03/nodiff 一格的原始记录与冻结用例的实际执行不符；已在钉住 Playwright 1.61.0 + Chromium 1228 的环境下重跑更正，其余五个受控执行格逐格复现。修正前后的原始产物、报告与 SHA256 清单见 `repro_c03_20261108/`。
-- **冻结口径**：RQ2 主表 n=3 为冻结主实验；n=8/n=10 为扩样，只用于稳健性，不与主表合并、不求和；RQ3 主实验 40 条与扩展批 40 条分两段报告，不合并 κ 或 p 值。
-- **早期未采用轮次**：早期一轮预标注因缺少生成链记录（模型/版本/温度/prompt/材料快照）未予采用；主表 CSV 中旧列仅作历史留档，不参与任何 κ、一致率、分母或混淆矩阵计算。
-- **RQ3 过时类型复核**：主批从 414 条池中每仓抽取 10 条（共 40 条），协议 B 三轮多数票为 SO=40、EC=0、SR=0；`rb033` 经作者复核应为 EC，属遮蔽协议固有边界，单列披露、不回改计数；人工列 40/40 为 SO，Po=1.0。逐条材料、混淆矩阵与 `rb033` 成因归档于附录 A.3 所列产物。
-- **RQ3 扩展批**：每仓按 hash 排序取第 11–20 条，共 40 条，与主批零重叠；真实分诊为 SO=38、SR=2；人工列为 SO=39、EC=1；两列一致性 Po=0.9250、κ=-0.0169、Gwet's AC1=0.922；仲裁后 final 分布为 SO=38、SR=1、EC=1。扩展批只用于检验分布稳定性，不并入主批、不与主批合并 κ 或 p 值。
-
----
