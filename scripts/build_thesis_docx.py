@@ -1,0 +1,319 @@
+# -*- coding: utf-8 -*-
+import re, zipfile, shutil, os, sys
+
+MD='论文初稿_代码变更感知的Web应用端到端回归测试用例选择与生成方法研究.md'
+SRC='docs/论文_模板版_2026-11-26.docx'
+OUT='build/thesis_rebuilt.docx'
+os.makedirs('build',exist_ok=True)
+
+def esc(t):
+    return t.replace('&','&amp;').replace('<','&lt;').replace('>','&gt;')
+
+def run(text, bold=False, size=None, font_cn='宋体', font_lat='Times New Roman'):
+    rpr='<w:rPr><w:rFonts w:ascii="%s" w:eastAsia="%s" w:hAnsi="%s"/>'%(font_lat,font_cn,font_lat)
+    if bold: rpr+='<w:b/>'
+    if size: rpr+='<w:sz w:val="%d"/><w:szCs w:val="%d"/>'%(size,size)
+    rpr+='</w:rPr>'
+    return '<w:r>%s<w:t xml:space="preserve">%s</w:t></w:r>'%(rpr,esc(text))
+
+def para(text, style='aa', bold=False, align=None, indent=None, hanging=None, pagebreak=False, size=None, font_cn='宋体', keepnext=False):
+    ppr='<w:pPr>'
+    if style: ppr+='<w:pStyle w:val="%s"/>'%style
+    if pagebreak: ppr+='<w:pageBreakBefore/>'
+    if keepnext: ppr+='<w:keepNext/>'
+    if align: ppr+='<w:jc w:val="%s"/>'%align
+    if indent is not None or hanging is not None:
+        attrs=''
+        if indent is not None: attrs+=' w:left="%d"'%indent
+        if hanging is not None: attrs+=' w:hanging="%d"'%hanging
+        ppr+='<w:ind%s/>'%attrs
+    ppr+='</w:pPr>'
+    return '<w:p>%s%s</w:p>'%(ppr,run(text,bold=bold,size=size,font_cn=font_cn))
+
+def heading(text, level):
+    style={'1':'1','2':'2','3':'3'}.get(level,'3')
+    # chapter page break
+    pb = (level==1)
+    return para(text, style=style, align='center' if level==1 else None, pagebreak=pb)
+
+def table(caption, rows):
+    keep=7<=len(rows)<=9
+    ncol=max(len(r) for r in rows)
+    def disp(t):
+        return sum(2 if ord(ch)>127 else 1 for ch in t)
+    weights=[]
+    for c in range(ncol):
+        weights.append(max([disp(r[c]) if c<len(r) else 0 for r in rows]+[2]))
+    total=sum(weights)
+    if ncol==3:
+        if caption.startswith('表 1-1'):
+            weights=[0.24,0.34,0.42]
+        elif caption.startswith('表 2-1'):
+            weights=[0.30,0.45,0.25]
+        else:
+            weights=[0.28,0.40,0.32]
+    elif ncol==2:
+        weights=[0.45,0.55]
+    elif ncol==5:
+        weights=[0.30,0.12,0.18,0.14,0.26]
+    elif ncol==6:
+        weights=[0.16,0.12,0.18,0.18,0.18,0.18]
+    elif ncol==7:
+        weights=[0.15,0.17,0.10,0.26,0.11,0.11,0.10]
+    total=sum(weights)
+    widths=[str(max(700,int(8220*w/total))) for w in weights]
+    borders=('<w:tblBorders>'
+             '<w:top w:val="single" w:sz="12" w:space="0" w:color="000000"/>'
+             '<w:left w:val="nil"/>'
+             '<w:bottom w:val="single" w:sz="12" w:space="0" w:color="000000"/>'
+             '<w:right w:val="nil"/>'
+             '<w:insideH w:val="single" w:sz="4" w:space="0" w:color="000000"/>'
+             '<w:insideV w:val="nil"/>'
+             '</w:tblBorders>')
+    tbl='<w:tbl><w:tblPr><w:tblW w:w="8220" w:type="dxa"/><w:jc w:val="center"/>'+borders+'<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="60" w:type="dxa"/><w:right w:w="60" w:type="dxa"/></w:tblCellMar></w:tblPr>'
+    tbl+='<w:tblGrid>'+''.join('<w:gridCol w:w="%s"/>'%w for w in widths)+'</w:tblGrid>'
+    for ridx,r in enumerate(rows):
+        tbl+='<w:tr><w:trPr>'+('<w:tblHeader/>' if ridx==0 else '')+'<w:cantSplit/></w:trPr>'
+        for cidx in range(ncol):
+            text=r[cidx] if cidx<len(r) else ''
+            bold=(ridx==0)
+            cellp='<w:p><w:pPr>'+('<w:keepNext/>' if keep and ridx<len(rows)-1 else '')+'<w:jc w:val="center"/><w:spacing w:before="20" w:after="20"/></w:pPr>'+run(text,bold=bold,size=21)+'</w:p>'
+            tbl+='<w:tc><w:tcPr><w:tcW w:w="%s" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>%s</w:tc>'%(widths[cidx],cellp)
+        tbl+='</w:tr>'
+    tbl+='</w:tbl>'
+    return caption_para(caption,'表'), tbl
+
+def parse_md(path):
+    lines=open(path,encoding='utf-8').read().split('\n')
+    blocks=[]; i=0
+    while i<len(lines):
+        l=lines[i]
+        if not l.strip() or l.strip()=='---':
+            i+=1; continue
+        if l.startswith('```'):
+            i+=1
+            while i<len(lines) and not lines[i].startswith('```'): i+=1
+            i+=1; continue
+        m=re.match(r'^(#{1,4})\s+(.*)$',l)
+        if m:
+            if len(m.group(1))==1:
+                i+=1; continue
+            blocks.append(('h', len(m.group(1))-1, m.group(2).strip())); i+=1; continue
+        if l.startswith('!['):
+            m=re.match(r'!\[([^\]]*)\]\(([^)]+)\)',l)
+            if m: blocks.append(('img', m.group(1).strip(), m.group(2).strip()))
+            i+=1; continue
+        if l.lstrip().startswith('|'):
+            rows=[]
+            while i<len(lines) and lines[i].lstrip().startswith('|'):
+                cells=[c.strip() for c in lines[i].strip().strip('|').split('|')]
+                if not all(re.fullmatch(r':?-{2,}:?',c) for c in cells):
+                    rows.append(cells)
+                i+=1
+            # caption is previous block if it starts with 表
+            cap=''
+            if blocks and blocks[-1][0]=='p' and blocks[-1][1].lstrip('*').startswith('表 '):
+                cap=blocks.pop()[1]
+            blocks.append(('table',cap,rows)); continue
+        if re.match(r'^\s*[-*]\s+',l) or re.match(r'^\s*\d+\.\s+',l):
+            items=[]
+            while i<len(lines) and (re.match(r'^\s*[-*]\s+',lines[i]) or re.match(r'^\s*\d+\.\s+',lines[i])):
+                items.append(re.sub(r'^\s*(?:[-*]|\d+\.)\s+','',lines[i]).strip()); i+=1
+            blocks.append(('list',items)); continue
+        if l.startswith('>'):
+            txt=[]
+            while i<len(lines) and lines[i].startswith('>'):
+                txt.append(re.sub(r'^>\s?','',lines[i]).strip()); i+=1
+            blocks.append(('quote',' '.join(txt))); continue
+        # normal paragraph: gather until blank / structural
+        txt=[]
+        while i<len(lines) and lines[i].strip() and not lines[i].startswith(('#','![','|','>','```','---')) and not re.match(r'^\s*[-*]\s+',lines[i]) and not re.match(r'^\s*\d+\.\s+',lines[i]):
+            txt.append(lines[i].strip()); i+=1
+        blocks.append(('p',' '.join(txt)))
+    return blocks
+
+def strip_bold(t):
+    return re.sub(r'\*\*(.+?)\*\*',r'\1',t)
+
+print('parsing md',flush=True)
+md_blocks=parse_md(MD)
+print('blocks',len(md_blocks),flush=True)
+
+# read docx
+z=zipfile.ZipFile(SRC)
+doc=z.read('word/document.xml').decode('utf-8')
+body_start=doc.find('<w:body>')+len('<w:body>')
+body_end=doc.rfind('</w:body>')
+prefix=doc[:body_start]; body=doc[body_start:body_end]; suffix=doc[body_end:]
+def split_body(body):
+    out=[]; i=0
+    while i < len(body):
+        if body.startswith('<w:tbl>', i):
+            j=body.find('</w:tbl>', i)+8; out.append(body[i:j]); i=j
+        elif body.startswith('<w:p ', i) or body.startswith('<w:p>', i):
+            j=body.find('</w:p>', i)+6; out.append(body[i:j]); i=j
+        elif body.startswith('<w:sectPr', i):
+            j=body.find('</w:sectPr>', i)+11; out.append(body[i:j]); i=j
+        else:
+            i+=1
+    return out
+print('split body',flush=True)
+parts=split_body(body)
+print('parts',len(parts),flush=True)
+# find abstract, toc, chapter1
+def ptext(p):
+    return ''.join(re.findall(r'<w:t(?:\s[^>]*)?>(.*?)</w:t>',p))
+idx_abs=next(i for i,p in enumerate(parts) if ptext(p).strip()=='摘要')
+idx_toc=next(i for i,p in enumerate(parts) if ptext(p).strip().startswith('目录'))
+idx_ch1=next(i for i,p in enumerate(parts) if ptext(p).strip().startswith('第 1 章'))
+idx_sect=len(parts)-1
+drawing_map={}
+_bp=parts[idx_ch1:idx_sect]
+for _i,_p in enumerate(_bp):
+    if '<w:drawing>' in _p:
+        for _q in _bp[_i+1:_i+4]:
+            _t=ptext(_q).strip()
+            _m=re.match(r'图\s*(\d+-\d+)',_t)
+            if _m:
+                drawing_map[_m.group(1)]=_p; break
+_mapped={k:v for k,v in drawing_map.items() if not k.startswith('5-')}
+for _n in range(1,9):
+    _old='5-%d'%(_n+1)
+    if _old in drawing_map:
+        _mapped['5-%d'%_n]=drawing_map[_old]
+drawing_map=_mapped
+print('drawing map',sorted(drawing_map.keys()),flush=True)
+print('abstract',idx_abs,'toc',idx_toc,'ch1',idx_ch1,'drawings',len(drawing_map))
+
+# build abstract elements from md
+abs_blocks=[]
+in_abs=False
+for b in md_blocks:
+    if b[0]=='h' and b[2]=='摘要': in_abs=True
+    if b[0]=='h' and b[2]=='第 1 章　绪论': break
+    if in_abs: abs_blocks.append(b)
+
+
+
+def caption_para(text, kind):
+    return para(text, style='aa', bold=True, align='center', size=21, keepnext=True)
+
+def field_para(instr):
+    return ('<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>'
+            '<w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+            '<w:r><w:instrText xml:space="preserve"> %s </w:instrText></w:r>'
+            '<w:r><w:fldChar w:fldCharType="separate"/></w:r>'
+            '<w:r><w:t>请更新索引</w:t></w:r>'
+            '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>')%instr
+
+def index_block():
+    import json,os
+    data=json.load(open('scripts/index_pages.json',encoding='utf-8'))
+    def entry(cap):
+        page=data.get(cap,0)
+        ppr=('<w:pPr><w:pStyle w:val="aa"/><w:ind w:firstLine="0"/>'
+             '<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="8300"/></w:tabs></w:pPr>')
+        return ('<w:p>%s%s<w:r><w:tab/></w:r>%s</w:p>'%(ppr,run(cap),run(str(page))))
+    figs=[c for c in data if c.startswith('图 ')]
+    tabs=[c for c in data if c.startswith('表 ')]
+    h1=para('图索引', style=None, bold=True, align='center', pagebreak=True, size=32, font_cn='黑体')
+    body1=[entry(c) for c in figs]
+    h2=para('表索引', style=None, bold=True, align='center', pagebreak=True, size=32, font_cn='黑体')
+    body2=[entry(c) for c in tabs]
+    return [h1]+body1+[h2]+body2
+
+def toc_block():
+    h=para('目录', style=None, bold=True, align='center', pagebreak=True, size=32, font_cn='黑体')
+    fld=('<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>'
+         '<w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+         '<w:r><w:instrText xml:space="preserve"> TOC \\o "1-3" \\h \\z \\u </w:instrText></w:r>'
+         '<w:r><w:fldChar w:fldCharType="separate"/></w:r>'
+         '<w:r><w:t>请更新目录</w:t></w:r>'
+         '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>')
+    return [h,fld]
+
+def build_abstract(blocks):
+    out=[]
+    for b in blocks:
+        if b[0]=='h':
+            txt=b[2]
+            if txt in ('摘要','Abstract'):
+                out.append(para(txt, style=None, bold=True, align='center', pagebreak=(txt=='Abstract'), size=32, font_cn='黑体'))
+            else:
+                out.append(heading(txt,b[1]))
+        elif b[0]=='p':
+            out.append(para(strip_bold(b[1])))
+        elif b[0]=='list':
+            for it in b[1]: out.append(para('• '+strip_bold(it), indent=420, hanging=283))
+    return out
+
+# build main body from chapter1 onward
+main_blocks=[]; started=False
+for b in md_blocks:
+    if b[0]=='h' and b[2].startswith('第 1 章'):
+        started=True
+    if started: main_blocks.append(b)
+
+
+NEW_DIMS={'2-1':(1600,1000),'3-1':(1600,1000),'3-2':(1600,1000),'3-3':(1600,700),'3-4':(1600,1000)}
+def resize_drawing(p, key, max_cx=5200000):
+    if key in NEW_DIMS:
+        w,h=NEW_DIMS[key]; ncx,ncy=max_cx,int(max_cx*h/w)
+    else:
+        m=re.search(r'<wp:extent cx="(\d+)" cy="(\d+)"/>',p)
+        if not m: return p
+        cx,cy=int(m.group(1)),int(m.group(2))
+        if cx<=max_cx: return p
+        f=max_cx/cx; ncx,ncy=int(cx*f),int(cy*f)
+    m=re.search(r'<wp:extent cx="(\d+)" cy="(\d+)"/>',p)
+    if m:
+        p=p.replace(m.group(0),'<wp:extent cx="%d" cy="%d"/>'%(ncx,ncy))
+    p=re.sub(r'<a:ext cx="\d+" cy="\d+"/>','<a:ext cx="%d" cy="%d"/>'%(ncx,ncy),p)
+    return p
+
+def build_main(blocks, drawings):
+    out=[]; di=0
+    for b in blocks:
+        if b[0]=='h':
+            out.append(heading(b[2],b[1]))
+        elif b[0]=='p':
+            txt=strip_bold(b[1])
+            if txt.startswith('[') and re.match(r'^\[\d+\]',txt):
+                out.append(para(txt, indent=0, hanging=425))
+            else:
+                out.append(para(txt))
+        elif b[0]=='list':
+            for k,it in enumerate(b[1],1):
+                it=strip_bold(it)
+                prefix='• '
+                out.append(para(prefix+it, indent=420, hanging=283))
+        elif b[0]=='quote':
+            out.append(para(strip_bold(b[1]), indent=420))
+        elif b[0]=='table':
+            cap,tbl=table(strip_bold(b[1]), b[2])
+            out.append(cap); out.append(tbl)
+        elif b[0]=='img':
+            mnum=re.match(r'图\s*(\d+-\d+)',b[1])
+            key=mnum.group(1) if mnum else ''
+            if key in drawings:
+                out.append(resize_drawing(drawings[key],key)); di+=1
+            out.append(caption_para(b[1],'图'))
+    print('used drawings',di)
+    return out
+
+new_abstract=build_abstract(abs_blocks)
+new_main=build_main(main_blocks, drawing_map)
+
+new_parts = parts[:idx_abs] + new_abstract + toc_block() + index_block() + new_main + [parts[-1]]
+new_body=''.join(new_parts)
+new_doc=prefix+new_body+suffix
+
+# write docx
+if os.path.exists(OUT): os.remove(OUT)
+with zipfile.ZipFile(OUT,'w',zipfile.ZIP_DEFLATED) as zo:
+    for item in z.infolist():
+        data=z.read(item.filename)
+        if item.filename=='word/document.xml':
+            data=new_doc.encode('utf-8')
+        zo.writestr(item,data)
+print('wrote',OUT,len(new_doc),flush=True)

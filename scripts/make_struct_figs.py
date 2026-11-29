@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 import os
 W,H=1600,1000
+OUT_DIR=os.path.join('docs','图片样张','生成图')
+os.makedirs(OUT_DIR,exist_ok=True)
 FONT="PingFang SC, Noto Sans CJK SC, sans-serif"
 COL={'blue':'#3B82F6','blueL':'#DBEAFE','blueBg':'#F3F8FE',
      'green':'#10B981','greenL':'#D1FAE5','greenBg':'#ECFDF5',
@@ -49,7 +51,7 @@ class SVG:
         head=f'<svg xmlns="http://www.w3.org/2000/svg" width="{self.w}" height="{self.h}" viewBox="0 0 {self.w} {self.h}">'
         defs='''<defs><filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0F172A" flood-opacity="0.10"/></filter><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748B"/></marker></defs>'''
         tail=f'<rect width="{self.w}" height="{self.h}" fill="#FFFFFF"/>'+''.join(self.p)+'</svg>'
-        open('/tmp/figs_new/'+name,'w',encoding='utf-8').write(head+defs+tail)
+        open(os.path.join(OUT_DIR,name),'w',encoding='utf-8').write(head+defs+tail)
 
 LIGHT={COL['blue']:COL['blueL'],COL['green']:COL['greenL'],COL['orange']:COL['orangeL'],COL['purple']:COL['purpleL']}
 ICONS={
