@@ -9,9 +9,11 @@ os.makedirs('build',exist_ok=True)
 def esc(t):
     return t.replace('&','&amp;').replace('<','&lt;').replace('>','&gt;')
 
-def run(text, bold=False, size=None, font_cn='宋体', font_lat='Times New Roman'):
+def run(text, bold=False, size=None, font_cn='宋体', font_lat='Times New Roman', italic=False, vert=None):
     rpr='<w:rPr><w:rFonts w:ascii="%s" w:eastAsia="%s" w:hAnsi="%s"/>'%(font_lat,font_cn,font_lat)
     if bold: rpr+='<w:b/>'
+    if italic: rpr+='<w:i/>'
+    if vert: rpr+='<w:vertAlign w:val="%s"/>'%vert
     if size: rpr+='<w:sz w:val="%d"/><w:szCs w:val="%d"/>'%(size,size)
     rpr+='</w:rPr>'
     return '<w:r>%s<w:t xml:space="preserve">%s</w:t></w:r>'%(rpr,esc(text))
@@ -24,15 +26,34 @@ def is_citation(body):
 def run_sup(text):
     return ('<w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:eastAsia="宋体" w:hAnsi="Times New Roman"/>'
             '<w:vertAlign w:val="superscript"/></w:rPr><w:t xml:space="preserve">%s</w:t></w:r>')%esc(text)
+
+SYM_RE=re.compile(r'([A-Za-z][A-Za-z0-9]*)_\{([^}]+)\}|([A-Za-z][A-Za-z0-9]*)_([A-Za-z0-9]+)|([A-Za-z]+)\*')
+def symbol_runs(text,bold=False,size=None,font_cn='宋体',vert=None):
+    out=[]; pos=0
+    for m in SYM_RE.finditer(text):
+        if m.start()>pos: out.append(run(text[pos:m.start()],bold=bold,size=size,font_cn=font_cn,vert=vert))
+        if m.group(1):
+            out.append(run(m.group(1),bold=bold,size=size,font_cn=font_cn,italic=True,vert=vert))
+            out.append(symbol_runs(m.group(2),bold=bold,size=size,font_cn=font_cn,vert='subscript'))
+        elif m.group(3):
+            out.append(run(m.group(3),bold=bold,size=size,font_cn=font_cn,italic=True,vert=vert))
+            out.append(run(m.group(4),bold=bold,size=size,font_cn=font_cn,italic=True,vert='subscript'))
+        else:
+            out.append(run(m.group(5),bold=bold,size=size,font_cn=font_cn,italic=True,vert=vert))
+            out.append(run('*',bold=bold,size=size,font_cn=font_cn,italic=True,vert='superscript'))
+        pos=m.end()
+    if pos<len(text): out.append(run(text[pos:],bold=bold,size=size,font_cn=font_cn,vert=vert))
+    return ''.join(out) if out else run(text,bold=bold,size=size,font_cn=font_cn,vert=vert)
+
 def runs_text(text,bold=False,size=None,font_cn='宋体'):
     out=[]; pos=0
     for m in CITE_RE.finditer(text):
         if not is_citation(m.group(1)): continue
-        if m.start()>pos: out.append(run(text[pos:m.start()],bold=bold,size=size,font_cn=font_cn))
+        if m.start()>pos: out.append(symbol_runs(text[pos:m.start()],bold=bold,size=size,font_cn=font_cn))
         out.append(run_sup(m.group(0)))
         pos=m.end()
-    if pos<len(text): out.append(run(text[pos:],bold=bold,size=size,font_cn=font_cn))
-    return ''.join(out) if out else run(text,bold=bold,size=size,font_cn=font_cn)
+    if pos<len(text): out.append(symbol_runs(text[pos:],bold=bold,size=size,font_cn=font_cn))
+    return ''.join(out) if out else symbol_runs(text,bold=bold,size=size,font_cn=font_cn)
 
 def para(text, style='aa', bold=False, align=None, indent=None, hanging=None, pagebreak=False, size=None, font_cn='宋体', keepnext=False):
     ppr='<w:pPr>'
@@ -82,7 +103,10 @@ def table(caption, rows):
         else:
             weights=[0.15,0.17,0.10,0.26,0.11,0.11,0.10]
     elif ncol==8:
-        weights=[0.23,0.10,0.09,0.17,0.14,0.11,0.08,0.08]
+        if caption.startswith('表 5-5'):
+            weights=[0.14,0.12,0.10,0.12,0.13,0.14,0.12,0.13]
+        else:
+            weights=[0.23,0.10,0.09,0.17,0.14,0.11,0.08,0.08]
     total=sum(weights)
     widths=[str(max(700,int(8220*w/total))) for w in weights]
     borders=('<w:tblBorders>'
