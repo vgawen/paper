@@ -8,3 +8,6 @@ __MACOSX/
 /diffe2e_final.zip
 
 /build/
+
+# Word 临时锁文件
+~$*
